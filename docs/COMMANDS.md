@@ -41,7 +41,7 @@ Conventions:
 
 | Command | What it does |
 |---|---|
-| `/workspaces` | list workspaces, their group, and the startgroup link (only for a workspace that has no group yet); in a shared group, the same group is listed for each of its workspaces |
+| `/workspaces` | list every runtime workspace, including Web-UI-created ones; show its group or startgroup link and session count; in a shared group, the same group is listed for each of its workspaces |
 | `/workspace new <title>` | create `<workspaceRoot>/<slug>`, register it in DSH, print the link |
 | `/workspace link <name>` | print that link again |
 | `/workspace remove <name>` | unregister from DSH, delete the binding, delete only that workspace's session topics after a confirmation card; sibling workspaces and their topics stay, files and sessions are untouched |

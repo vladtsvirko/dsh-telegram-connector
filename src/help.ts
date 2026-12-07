@@ -120,8 +120,8 @@ export const COMMANDS: CommandDoc[] = [
   {
     path: 'workspaces',
     usage: '/workspaces',
-    summary: 'list workspaces, their group, and the link (only for a workspace with no group yet)',
-    details: 'A group may host several workspaces. A workspace with no group gets a one-tap link that adds the bot to a new group.',
+    summary: 'list every runtime workspace, its group or startgroup link, and its session count',
+    details: 'Workspaces created in the Web UI are adopted automatically, so they appear here and can be bound. A workspace with no group gets a one-tap link that adds the bot to a new group. A group may host several workspaces.',
     surfaces: ['control', 'dashboard'],
     group: 'workspace',
   },

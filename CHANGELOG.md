@@ -1,3 +1,18 @@
+## 0.24.1
+
+- **Workspaces created outside the bot are discovered.** `/workspaces` listed
+  only the bindings the connector had written, so a workspace created in the
+  Web UI (or restored from another DSH home) was invisible and `/bind` could
+  not name it. At boot and on every reconcile the connector now adopts every
+  runtime registration as a group-less binding (`chatId: 0`), so
+  `/workspaces` lists it with its startgroup link, `/workspace link|remove`
+  finds it, and `/bind` can attach it. Imported entries keep their runtime
+  session count in the list. Startup adoption is silent; a workspace that
+  appears later gets the usual one-time group-less reminder.
+- **`/workspaces` refreshes before listing.** A workspace added in the Web UI
+  while the bot is running appears on the next command, not only after the
+  reconcile interval.
+
 ## 0.24.0
 
 - **A group may host several workspaces.** `/bind` and another startgroup link

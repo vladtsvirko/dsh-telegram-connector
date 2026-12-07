@@ -6505,16 +6505,19 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
     if (command === '/panel') return postPanel(message.chat.id)
 
     if (command === '/workspaces') {
+      await discoverRegistryWorkspaces()
       const entries = Object.entries(bindings.workspaces)
       if (entries.length === 0) {
         return reply(message, 'no workspaces yet — `/workspace new <title>`')
       }
+      const registry = registryOf(ctx)
       const rows = entries.map(([id, workspace]) => {
         const shared = workspace.chatId === 0 ? 0 : groupWorkspaceEntries(workspace.chatId).length
+        const sessions = registry?.get(id)?.sessionIds.length ?? 0
         const group = workspace.chatId === 0
           ? `no group — ${linkFor(id)}`
           : `group \`${workspace.chatId}\`${shared > 1 ? ` · ${String(shared)} workspaces share it` : ''}`
-        return `· **${workspace.title}** — \`${id.slice(0, 8)}…\`\n   ${group}`
+        return `· **${workspace.title}** — \`${id.slice(0, 8)}…\` · ${String(sessions)} session(s)\n   ${group}`
       })
       return reply(message, `**workspaces**\n${rows.join('\n')}`)
     }
@@ -6527,6 +6530,9 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
         // Creating, adopting or forgetting a workspace changes what every user
         // in every group can reach.
         if (!requireAdmin(message)) return
+      }
+      if (sub === 'link' || sub === 'rm' || sub === 'remove') {
+        await discoverRegistryWorkspaces()
       }
 
       if (sub === 'new') {
@@ -7416,6 +7422,7 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
 
     if (command === '/bind') {
       if (argument.length === 0) return reply(message, 'usage: `/bind <workspace id or title>`')
+      await discoverRegistryWorkspaces()
       const found = findWorkspace(bindings, argument)
       if (found === undefined) return reply(message, `no workspace matching \`${argument}\` — check /workspaces in the bot chat`)
       return bindGroup(message, found[0])
@@ -8558,6 +8565,7 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
     // `/bind` is always group administration, not a session prompt.
     if (text !== undefined && text.startsWith('/bind')) {
       const argument = text.trim().split(/\s+/).slice(1).join(' ').trim()
+      await discoverRegistryWorkspaces()
       const found = findWorkspace(bindings, argument)
       if (found === undefined) {
         return reply(message, `no workspace matching \`${argument}\` — check /workspaces in the bot chat`)
@@ -8681,12 +8689,59 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
 
   // --- reconciler ----------------------------------------------------------
 
+  /**
+   * Adopt workspaces the runtime already has but Telegram has never seen.
+   *
+   * `/workspace new` writes a binding, but a workspace created in the Web UI
+   * has only the runtime registration. Without this pass `/workspaces` lists
+   * just the Telegram-created subset, and `/bind` cannot name the rest.
+   * Imported entries start unbound (`chatId: 0`) and are persisted like any
+   * other group-less workspace, so `/workspace link` and the startgroup link
+   * work immediately.
+   */
+  const discoverRegistryWorkspaces = async (
+    options: { markReminded?: boolean } = {},
+  ): Promise<number> => {
+    const registry = registryOf(ctx)
+    if (registry === undefined) return 0
+    let added = 0
+    let changed = false
+    for (const entry of registry.list()) {
+      const id = String(entry.id)
+      if (id.length === 0) continue
+      const existing = bindings.workspaces[id]
+      if (existing === undefined) {
+        bindings.workspaces[id] = {
+          chatId: 0,
+          path: entry.path,
+          title: entry.title.length > 0 ? entry.title : entry.path.split('/').pop() ?? id.slice(0, 8),
+        }
+        added += 1
+        changed = true
+        if (options.markReminded === true) reminded.add(id)
+        continue
+      }
+      if (existing.chatId === 0
+        && (existing.title !== entry.title || existing.path !== entry.path)) {
+        existing.title = entry.title.length > 0 ? entry.title : existing.title
+        existing.path = entry.path
+        changed = true
+      }
+    }
+    if (changed) await persist()
+    return added
+  }
+
   const reconcileOnce = async (): Promise<void> => {
     if (reconciling || stopped) return
     reconciling = true
     try {
       const registry = registryOf(ctx)
       if (registry === undefined) return
+      const discovered = await discoverRegistryWorkspaces()
+      if (discovered > 0) {
+        stderr(`registry: adopted ${String(discovered)} workspace(s) the Web UI already had`)
+      }
       const entries = new Map(registry.list().map((entry) => [String(entry.id), entry]))
 
       for (const [id, workspace] of Object.entries(bindings.workspaces)) {
@@ -9106,6 +9161,11 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
         ? `bots: main + ${botPool.bots.length - 1} publisher(s)`
         : 'bots: main only (set DSH_TELEGRAM_PUBLISHER_TOKENS to add senders)',
     )
+    await discoverRegistryWorkspaces({ markReminded: true })
+      .then((added) => {
+        if (added > 0) stderr(`registry: adopted ${String(added)} workspace(s) the Web UI already had`)
+      })
+      .catch((error: unknown) => stderr(`registry discovery failed: ${String(error)}`))
     void healRegistry()
       .then(async (healed) => {
         if (healed.restored === 0 && healed.attached === 0) return
