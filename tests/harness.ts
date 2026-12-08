@@ -259,6 +259,13 @@ export interface FakeAgentSession {
   header: { id: string; agentPreset?: string }
 }
 
+export interface FakeAgentModel {
+  /** Every selection recorded through the DSH 0.2.2 model API. */
+  selects: Array<{ provider: string; model: string }>
+  current(): { provider: string; model: string } | undefined
+  select(selection: { provider: string; model: string }): void
+}
+
 export interface FakeAgent {
   id: string
   status: 'idle' | 'running'
@@ -266,6 +273,8 @@ export interface FakeAgent {
   followups: Array<{ content: any[]; source?: { kind?: string } }>
   disposed: boolean
   followup(message: { content: any[]; source?: { kind?: string } }): void
+  /** Present only when the test opts into the DSH 0.2.2 model API. */
+  model?: FakeAgentModel
 }
 
 /** The subset of `agents` that `apply()` actually calls. */
@@ -275,6 +284,11 @@ export class FakeAgents {
   readonly resumeRequests: Array<Record<string, any>> = []
   failCreateWith: Error | undefined
   failResumeWith: Error | undefined
+
+  constructor(
+    private readonly withModel = false,
+    private readonly initialModel?: { provider: string; model: string },
+  ) {}
 
   list(): FakeAgent[] {
     return this.created
@@ -297,6 +311,18 @@ export class FakeAgents {
   }
 
   private spawn(id: string, cwd: string): { agent: FakeAgent; dispose: () => Promise<void> } {
+    let selected = this.initialModel === undefined ? undefined : { ...this.initialModel }
+    const selects: Array<{ provider: string; model: string }> = []
+    const model: FakeAgentModel | undefined = this.withModel
+      ? {
+          selects,
+          current: () => selected,
+          select: (selection) => {
+            selected = { ...selection }
+            selects.push({ ...selection })
+          },
+        }
+      : undefined
     const agent: FakeAgent = {
       id,
       status: 'idle',
@@ -312,6 +338,7 @@ export class FakeAgents {
       followup(message) {
         agent.followups.push(message)
       },
+      ...(model === undefined ? {} : { model }),
     }
     this.created.push(agent)
     return {
@@ -563,10 +590,14 @@ export interface BootOptions {
   updates?: TgUpdate[]
   /** Fail a Bot API call: return Telegram's description, or undefined to allow it. */
   failSend?: (call: TgCall) => string | undefined
-  /** Make the fake agent service refuse `create`/`resume`. */
+  /** Fake agent behaviour: refusals, and the optional DSH 0.2.2 model API. */
   agent?: {
     failCreateWith?: Error
     failResumeWith?: Error
+    /** Add the `agent.model` API the connector uses on DSH 0.2.2. */
+    model?: boolean
+    /** A selection recorded before the agent is created (a Web UI switch). */
+    initialModel?: { provider: string; model: string }
   }
   /** A registry prepared before boot (e.g. one that forgot its workspace). */
   registry?: FakeRegistry
@@ -657,7 +688,7 @@ export async function boot(
   for (const [key, value] of Object.entries(options.env ?? {})) process.env[key] = value
 
   const telegram = installFakeTelegram(options.updates, options.failSend)
-  const agents = new FakeAgents()
+  const agents = new FakeAgents(options.agent?.model === true, options.agent?.initialModel)
   agents.failCreateWith = options.agent?.failCreateWith
   agents.failResumeWith = options.agent?.failResumeWith
   const sessions = new FakeSessions()

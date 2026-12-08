@@ -6,6 +6,7 @@ every release.
 
 | Connector | DSH | Status | Notes |
 |---|---|---|---|
+| 0.25.1 | `0.2.2-rc.5` | needs UAT | durable model selection: `/model` records through the agent model API, an idle choice is applied when the agent starts, and a Web UI selection is adopted; dev dependencies on 0.2.2 |
 | 0.25.0 | `0.2.1-rc.5` | needs UAT | uploads `present` deliverables as Telegram documents into the bound topic, workspace dashboard or control chat; 50 MB limit, workspace containment, per-turn dedupe |
 | 0.24.1 | `0.2.1-rc.5` | needs UAT | adopts runtime workspaces that have no Telegram binding, so `/workspaces` and `/bind` see workspaces created in the Web UI; `/workspaces` refreshes on demand |
 | 0.24.0 | `0.2.1-rc.5` | needs UAT | several workspaces per group with `[Workspace]` topic prefixes; `/sync` across every connected workspace, archived sessions skipped; `/new`/`/unbind`/`/unarchive` scoped per workspace; durable topic-name inventory |

@@ -39,6 +39,12 @@ export interface SessionBinding {
   sessionId: string
   model?: ModelChoice
   /**
+   * A model choice made while the session had no live agent. Applied with the
+   * runtime's model API once the agent exists, so a recorded Web UI selection
+   * cannot silently win over an explicit Telegram `/model`.
+   */
+  pendingModel?: ModelChoice
+  /**
    * Cached session title without the workspace prefix, so a rename can be
    * attributed to the user or to us. In a multi-workspace group the topic name
    * is `[Workspace] title`; this field keeps only `title`.

@@ -110,6 +110,7 @@ import {
   setSession,
   workspacesOfChat,
   type Bindings,
+  type ModelChoice,
   type SessionBinding,
   type WorkspaceBinding,
 } from './bindings.js'
@@ -4100,6 +4101,7 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
     }
     runtime.agent = handle.agent
     runtime.dispose = () => handle.dispose()
+    await syncAgentModel(runtime)
 
     // the topic has a name; the fresh session has only a generated one
     const cached = topicTitleOf(runtime.chatId, runtime.threadId)
@@ -4630,10 +4632,79 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
     return threadId === 0 ? base : `${base}/${String(threadId)}`
   }
 
-  const modelRouteOf = (bound: { model?: { provider?: string; model?: string } }): string => {
-    const provider = bound.model?.provider ?? config.provider
-    const model = bound.model?.model ?? config.model
+  interface AgentModelApi {
+    current(): Readonly<{ provider?: string; model?: string }> | undefined
+    select(selection: Readonly<{ provider: string; model: string }>): void
+  }
+
+  /** DSH 0.2.2 exposes the durable model selection on the live agent. */
+  const agentModelOf = (agent: Agent | undefined): AgentModelApi | undefined => {
+    if (agent === undefined) return undefined
+    const candidate = (agent as unknown as { model?: Partial<AgentModelApi> }).model
+    return typeof candidate?.current === 'function' && typeof candidate?.select === 'function'
+      ? candidate as AgentModelApi
+      : undefined
+  }
+
+  const liveModel = (runtime: TopicRuntime | undefined): { provider?: string; model?: string } | undefined =>
+    agentModelOf(runtime?.agent)?.current()
+
+  const modelRouteOf = (bound: { model?: ModelChoice }, runtime?: TopicRuntime): string => {
+    const live = liveModel(runtime)
+    const provider = live?.provider ?? bound.model?.provider ?? config.provider
+    const model = live?.model ?? bound.model?.model ?? config.model
     return provider === undefined || model === undefined ? 'default' : `${provider}/${model}`
+  }
+
+  /**
+   * Record an explicit model choice. A live agent selects through the runtime's
+   * model API (the durable projection the Web UI reads); an idle session keeps
+   * the choice pending until the agent is created. On a runtime without that
+   * API (DSH 0.2.1) the agent is recreated with `agentOptions`, as before.
+   */
+  const chooseModel = async (
+    bound: SessionBinding,
+    choice: { provider: string; model: string },
+  ): Promise<'live' | 'restart' | 'pending'> => {
+    bound.model = { provider: choice.provider, model: choice.model }
+    const runtime = [...runtimes.values()].find((candidate) => candidate.session.sessionId === bound.sessionId)
+    const api = agentModelOf(runtime?.agent)
+    if (runtime?.agent !== undefined && api !== undefined) {
+      api.select({ provider: choice.provider, model: choice.model })
+      delete bound.pendingModel
+      await persist()
+      return 'live'
+    }
+    bound.pendingModel = { provider: choice.provider, model: choice.model }
+    await persist()
+    if (runtime?.agent !== undefined) {
+      await disposeRuntime(runtime)
+      return 'restart'
+    }
+    return 'pending'
+  }
+
+  /**
+   * After an agent exists, apply a Telegram choice that was made while it was
+   * idle, or adopt a selection recorded by the Web UI. This keeps one durable
+   * route instead of two.
+   */
+  const syncAgentModel = async (runtime: TopicRuntime): Promise<void> => {
+    const api = agentModelOf(runtime.agent)
+    if (api === undefined) return
+    const pending = runtime.session.pendingModel
+    if (pending?.provider !== undefined && pending.model !== undefined) {
+      api.select({ provider: pending.provider, model: pending.model })
+      runtime.session.model = { provider: pending.provider, model: pending.model }
+      delete runtime.session.pendingModel
+      await persist()
+      return
+    }
+    const current = api.current()
+    if (current?.provider === undefined || current.model === undefined) return
+    if (runtime.session.model?.provider === current.provider && runtime.session.model?.model === current.model) return
+    runtime.session.model = { provider: current.provider, model: current.model }
+    await persist()
   }
 
   const sortedWorkspaces = (): Array<[string, WorkspaceBinding]> => Object.entries(bindings.workspaces)
@@ -4984,10 +5055,11 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
     const sessions = sortedSessions(workspaceId)
     const rows = sessions
       .map(([threadId, bound], index) => {
-        const live = runtimes.get(runtimeKey(workspace.chatId, threadId))?.agent !== undefined
+        const runtime = runtimes.get(runtimeKey(workspace.chatId, threadId))
+        const live = runtime?.agent !== undefined
         return {
           title: bound.title ?? `topic ${String(threadId)}`,
-          meta: `${live ? 'live' : 'idle'} · ${modelRouteOf(bound)}`,
+          meta: `${live ? 'live' : 'idle'} · ${modelRouteOf(bound, runtime)}`,
           go: `session:${String(index)}`,
         }
       })
@@ -5015,8 +5087,9 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
     const found = sessionsOfWorkspace(bindings, workspace.chatId, workspaceId).find(([, bound]) => bound.sessionId === sessionId)
     if (found === undefined) return undefined
     const [threadId, bound] = found
-    const live = runtimes.get(runtimeKey(workspace.chatId, threadId))?.agent !== undefined
-    const current = modelRouteOf(bound)
+    const runtime = runtimes.get(runtimeKey(workspace.chatId, threadId))
+    const live = runtime?.agent !== undefined
+    const current = modelRouteOf(bound, runtime)
     const catalog = await modelCatalog()
     const chips = catalog.slice(0, 8).map((entry) => ({
       label: entry.name.length > 0 ? entry.name : entry.model,
@@ -5583,8 +5656,7 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
         await answer('not in the catalog')
         return
       }
-      found[1].model = { provider, model }
-      await persist()
+      await chooseModel(found[1], { provider, model })
       await answer('model set')
       await editRichCard(chatId, messageId, `session:${context.workspaceId}:${context.sessionId}`)
       return
@@ -6249,8 +6321,7 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
         return answer(panelError('that model is not in the catalog'))
       }
       const [, bound] = found
-      bound.model = { provider, model }
-      await persist()
+      await chooseModel(bound, { provider, model })
       return answer(JSON.stringify({ k: 'n', t: 'session' }))
     }
 
@@ -6846,7 +6917,7 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
           `topic: ${threadId}`,
           `workspace: \`${workspaceId}\``,
           `path: \`${workspace.path}\``,
-          `model: \`${bound.model?.provider ?? config.provider ?? 'default'}/${bound.model?.model ?? config.model ?? 'default'}\``,
+          `model: \`${modelRouteOf(bound, runtime)}\``,
           `agent: ${runtime?.agent === undefined ? 'idle' : 'live'}`,
         ].join('\n'),
       )
@@ -6994,7 +7065,7 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
       }
 
       if (command === '/model') {
-        const current = `${bound.model?.provider ?? config.provider ?? 'default'}/${bound.model?.model ?? config.model ?? 'default'}`
+        const current = modelRouteOf(bound, runtime)
         const catalog = await modelCatalog()
         if (tail.length === 0) {
           const lines = [`model for \`${bound.sessionId.slice(-8)}\` — current \`${current}\``]
@@ -7017,10 +7088,7 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
         if (catalog.length > 0 && !catalog.some((entry) => entry.provider === provider && entry.model === model)) {
           return reply(message, `\`${provider}/${model}\` is not in this runtime's catalog — send \`/model ${bound.sessionId.slice(-8)}\` to list what is.`)
         }
-        bound.model = { provider, model }
-        setSession(bindings, message.chat.id, threadId, bound)
-        await persist()
-        if (runtime !== undefined) await disposeRuntime(runtime)
+        await chooseModel(bound, { provider, model })
         return reply(message, `model for \`${bound.sessionId.slice(-8)}\` set to \`${provider}/${model}\` — effective next turn.`)
       }
 

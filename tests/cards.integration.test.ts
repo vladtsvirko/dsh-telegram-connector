@@ -2,8 +2,9 @@
  * The rich control app: /start posts one card; every navigation edits that same
  * message. The legacy /panel remains a widget for the transition.
  */
+import { readFile } from 'node:fs/promises'
 import { afterEach, describe, expect, it } from 'vitest'
-import { boot, callText, USER_ID, WORKSPACE_ID, SESSION_ID, type Harness } from './harness.js'
+import { boot, callText, CHAT_ID, THREAD_ID, USER_ID, WORKSPACE_ID, SESSION_ID, type Harness } from './harness.js'
 
 const active: Harness[] = []
 
@@ -37,6 +38,28 @@ const htmlOf = (call: { params: Record<string, unknown> }): string =>
   String((call.params.rich_message as { html?: string } | undefined)?.html ?? '')
 const markupOf = (call: { params: Record<string, unknown> }): string =>
   JSON.stringify(call.params.reply_markup ?? '')
+
+/** Home → workspace → session, returning the one card message id. */
+async function openSessionCard(harness: Harness): Promise<number> {
+  harness.pushUpdate(privateUpdate(harness, '/start'))
+  const home = await harness.waitFor(() => harness.calls.find((call) => call.method === 'sendRichMessage'), 'the home card', 6000)
+  const messageId = home.messageId as number
+  harness.pushUpdate(rich(messageId, 'n:workspace:0'))
+  await harness.waitFor(() => harness.edited.find((call) => call.method === 'editMessageText' && htmlOf(call).includes('Test Session')), 'the workspace card', 6000)
+  harness.pushUpdate(rich(messageId, 'n:session:0'))
+  await harness.waitFor(() => harness.edited.find((call) => call.method === 'editMessageText' && markupOf(call).includes('Manage')), 'the session card', 6000)
+  return messageId
+}
+
+async function readSession(harness: Harness): Promise<{ model?: { provider?: string; model?: string }; pendingModel?: { provider?: string; model?: string } }> {
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    const saved = JSON.parse(await readFile(harness.bindingsFile, 'utf8')) as { sessions: Record<string, { model?: { provider?: string; model?: string }; pendingModel?: { provider?: string; model?: string } }> }
+    const binding = saved.sessions[`${CHAT_ID}:${THREAD_ID}`]
+    if (binding !== undefined) return binding
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  throw new Error('session binding not written')
+}
 
 describe('the rich card app', () => {
   it('opens Home with the final tiles', async () => {
@@ -189,6 +212,69 @@ describe('the rich card app', () => {
       sessions: Record<string, { model?: { provider?: string; model?: string } }>
     }
     expect(Object.values(bindings.sessions)[0]?.model).toEqual({ provider: 'test-provider', model: 'test-model' })
+  }, 20_000)
+
+  it('records a model choice on the live agent through its model API', async () => {
+    const harness = await boot({ adminUserId: USER_ID, allowedUserIds: [USER_ID] }, { agent: { model: true } })
+    active.push(harness)
+    harness.pushUpdate(harness.makeUpdate({ text: 'hello' }))
+    const agent = await harness.waitFor(() => harness.agents.created[0], 'agent created')
+    const messageId = await openSessionCard(harness)
+    harness.pushUpdate(rich(messageId, 'a:model:live-provider/live-model'))
+    await harness.waitFor(() => (agent.model?.selects.length ?? 0) > 0, 'model recorded on the agent')
+    expect(agent.model?.selects[0]).toEqual({ provider: 'live-provider', model: 'live-model' })
+    let binding = await readSession(harness)
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      binding = await readSession(harness)
+      if (binding.model?.model === 'live-model') break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    expect(binding.model).toEqual({ provider: 'live-provider', model: 'live-model' })
+    expect(binding.pendingModel).toBeUndefined()
+  }, 20_000)
+
+  it('applies a model chosen while the session is idle when the agent starts', async () => {
+    const harness = await boot({ adminUserId: USER_ID, allowedUserIds: [USER_ID] }, { agent: { model: true } })
+    active.push(harness)
+    const messageId = await openSessionCard(harness)
+    harness.pushUpdate(rich(messageId, 'a:model:queued-provider/queued-model'))
+    await harness.waitFor(
+      () => harness.edited.find((call) => call.method === 'editMessageText' && htmlOf(call).includes('queued-provider/queued-model')),
+      'the refreshed session card',
+      6000,
+    )
+    const pending = await readSession(harness)
+    expect(pending.pendingModel).toEqual({ provider: 'queued-provider', model: 'queued-model' })
+
+    harness.pushUpdate(harness.makeUpdate({ text: 'hello' }))
+    const agent = await harness.waitFor(() => harness.agents.created[0], 'agent created')
+    await harness.waitFor(() => agent.model?.selects.length === 1, 'pending model applied')
+    expect(agent.model?.selects[0]).toEqual({ provider: 'queued-provider', model: 'queued-model' })
+    let applied = await readSession(harness)
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      applied = await readSession(harness)
+      if (applied.pendingModel === undefined && applied.model?.model === 'queued-model') break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    expect(applied.model).toEqual({ provider: 'queued-provider', model: 'queued-model' })
+    expect(applied.pendingModel).toBeUndefined()
+  }, 20_000)
+
+  it('adopts a selection recorded by the Web UI when the agent starts', async () => {
+    const harness = await boot(
+      { adminUserId: USER_ID, allowedUserIds: [USER_ID] },
+      { agent: { model: true, initialModel: { provider: 'web-provider', model: 'web-model' } } },
+    )
+    active.push(harness)
+    harness.pushUpdate(harness.makeUpdate({ text: 'hello' }))
+    const agent = await harness.waitFor(() => harness.agents.created[0], 'agent created')
+    expect(agent.model?.current()).toEqual({ provider: 'web-provider', model: 'web-model' })
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      const binding = await readSession(harness)
+      if (binding.model?.provider === 'web-provider' && binding.model.model === 'web-model') break
+      if (attempt === 59) throw new Error('the Web UI selection was not adopted')
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
   }, 20_000)
 
   it('opens the prompt for a new workspace and consumes the text', async () => {

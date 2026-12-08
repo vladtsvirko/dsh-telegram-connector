@@ -1,3 +1,18 @@
+## 0.25.1
+
+- **Model switches use DSH's durable selection.** `/model` — the command, the
+  session card and the dashboard — records the choice through
+  `agent.model.select()` when the runtime exposes the DSH 0.2.2 API, so the Web
+  UI and the bot share one route instead of two. A choice made while the session
+  has no live agent stays pending and is recorded when the agent starts; a
+  selection recorded in the Web UI is adopted into the binding, not overwritten
+  by `agentOptions`. DSH 0.2.1 keeps the previous dispose-and-recreate path.
+- **DSH `0.2.2-rc.5` compatible.** The dev dependencies and the compatibility
+  matrix move to `0.2.2-rc.5`; the peer range still admits both `0.2.1-rc.5`
+  and `0.2.2-rc.5`. The connector never passed the removed
+  `CreateAgentOptions.parentAgent`.
+- New tests cover the live, idle and Web-UI-selected paths.
+
 ## 0.25.0
 
 - **Presented files are delivered to Telegram.** A successful `present` now
