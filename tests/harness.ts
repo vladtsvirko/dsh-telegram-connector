@@ -141,12 +141,21 @@ function installFakeTelegram(
         ? input.href
         : input.url
     const method = url.split('/').pop() ?? ''
-    const rawBody = typeof init?.body === 'string' ? init.body : '{}'
     let params: Record<string, any> = {}
-    try {
-      params = JSON.parse(rawBody) as Record<string, any>
-    } catch {
-      params = {}
+    if (typeof init?.body === 'string') {
+      try {
+        params = JSON.parse(init.body) as Record<string, any>
+      } catch {
+        params = {}
+      }
+    } else if (init?.body instanceof FormData) {
+      for (const [key, value] of init.body.entries()) {
+        if (typeof value === 'string') {
+          params[key] = key === 'chat_id' || key === 'message_thread_id' ? Number(value) : value
+        } else {
+          params[key] = { name: value.name, size: value.size, type: value.type }
+        }
+      }
     }
     const call: TgCall = { method, params, url, at: Date.now() }
     calls.push(call)
@@ -164,7 +173,8 @@ function installFakeTelegram(
         return json(updates.splice(0, updates.length))
       }
       case 'sendMessage':
-      case 'sendRichMessage': {
+      case 'sendRichMessage':
+      case 'sendDocument': {
         sent.push(call)
         call.messageId = nextMessageId++
         return json({

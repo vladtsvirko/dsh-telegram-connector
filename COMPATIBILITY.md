@@ -6,6 +6,7 @@ every release.
 
 | Connector | DSH | Status | Notes |
 |---|---|---|---|
+| 0.25.0 | `0.2.1-rc.5` | needs UAT | uploads `present` deliverables as Telegram documents into the bound topic, workspace dashboard or control chat; 50 MB limit, workspace containment, per-turn dedupe |
 | 0.24.1 | `0.2.1-rc.5` | needs UAT | adopts runtime workspaces that have no Telegram binding, so `/workspaces` and `/bind` see workspaces created in the Web UI; `/workspaces` refreshes on demand |
 | 0.24.0 | `0.2.1-rc.5` | needs UAT | several workspaces per group with `[Workspace]` topic prefixes; `/sync` across every connected workspace, archived sessions skipped; `/new`/`/unbind`/`/unarchive` scoped per workspace; durable topic-name inventory |
 | 0.23.1 | `0.2.1-rc.5` | needs UAT | SDK path prompt accepts absolute paths (0.23.0 cancelled any leading slash); otherwise the 0.23.0 toolchain card |

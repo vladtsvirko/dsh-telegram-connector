@@ -1,6 +1,6 @@
 {
   "name": "dsh-telegram-connector",
-  "version": "0.24.1",
+  "version": "0.25.0",
   "description": "Telegram control plane for DeepSeek Harness — workspaces share groups, one forum topic per session.",
   "type": "module",
   "main": "lib/index.js",

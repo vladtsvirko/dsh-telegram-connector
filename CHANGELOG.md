@@ -1,3 +1,18 @@
+## 0.25.0
+
+- **Presented files are delivered to Telegram.** A successful `present` now
+  uploads each declared file as a document: into the session's topic when it
+  has one, into the workspace dashboard when the workspace has a group but the
+  session has no topic, and into the control chat for a Web-UI-only workspace.
+  SSH-built APKs and other final artifacts no longer stop at the Web UI.
+- **Bounded and deduplicated.** Only regular files inside the session's
+  workspace are sent (symlinks are resolved first); the public Bot API limit is
+  50 MB. Duplicate declarations in one turn are sent once, while a rebuilt file
+  presented in a later turn is sent again. Oversized or out-of-workspace files
+  get a short explanation instead of a silent drop.
+- **`sendDocument` added to the Telegram client** as a multipart upload with
+  topic and caption support; the bot pool paces it like any other send.
+
 ## 0.24.1
 
 - **Workspaces created outside the bot are discovered.** `/workspaces` listed

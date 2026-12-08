@@ -19,8 +19,8 @@ import Schema from '@deepseek-ai/schemastery'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { readFileSync } from 'node:fs'
-import { cp, mkdir, open, readFile, rename, stat, unlink } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import { cp, mkdir, open, readFile, realpath, rename, stat, unlink } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
@@ -9321,6 +9321,113 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
     sink.buffer = sink.buffer.length === 0 ? text : `${sink.buffer}\n\n${text}`
     scheduleFlush(sink)
   }
+
+  /** Largest document the public Bot API accepts. */
+  const MAX_DELIVERABLE_BYTES = 50 * 1024 * 1024
+  /** sessionId:turn:path → already handled, so nested present calls do not repeat. */
+  const deliveredFiles = new Map<string, number>()
+
+  const markDelivered = (key: string): boolean => {
+    if (deliveredFiles.has(key)) return false
+    if (deliveredFiles.size >= 1000) {
+      const oldest = deliveredFiles.keys().next().value
+      if (oldest !== undefined) deliveredFiles.delete(oldest)
+    }
+    deliveredFiles.set(key, Date.now())
+    return true
+  }
+
+  /**
+   * Send files the agent explicitly declared with `present`.
+   *
+   * A bound session delivers into its topic. A session with no Telegram binding
+   * goes to its workspace's group dashboard, or to the control chat when the
+   * workspace has no group — otherwise a Web-UI-built APK would stay invisible
+   * to Telegram. Files must resolve inside the workspace, so a declaration
+   * cannot copy arbitrary host files into a group.
+   */
+  const deliverPresented = async (
+    session: { id?: unknown; header?: { cwd?: unknown } },
+    data: unknown,
+  ): Promise<void> => {
+    if (typeof data !== 'object' || data === null) return
+    const value = data as { turn?: unknown; files?: unknown }
+    if (!Array.isArray(value.files)) return
+    const sessionId = String(session.id ?? '')
+    if (sessionId.length === 0) return
+    const turn = typeof value.turn === 'number' && Number.isSafeInteger(value.turn) ? value.turn : 0
+    const target = mirrorTarget(sessionId)
+    const cwd = typeof session.header?.cwd === 'string' && session.header.cwd.length > 0
+      ? resolve(session.header.cwd)
+      : undefined
+    const workspace = target?.workspace
+      ?? (cwd === undefined ? undefined : Object.values(bindings.workspaces).find((candidate) => resolve(candidate.path) === cwd))
+      ?? (cwd === undefined ? undefined : { chatId: 0, path: cwd, title: basename(cwd) })
+    if (workspace === undefined) return
+    const chatId = target?.chatId ?? (workspace.chatId !== 0 ? workspace.chatId : bindings.controlChatId)
+    if (chatId === undefined) return
+    const threadId = target?.threadId ?? (workspace.chatId !== 0 ? (workspace.systemThreadId ?? 0) : 0)
+    const title = (await sessionTitleOf(sessionId).catch(() => undefined)) ?? `session ${sessionId.slice(-8)}`
+    const context = `${workspace.title} / ${title}`
+
+    for (const raw of value.files) {
+      if (typeof raw !== 'object' || raw === null) continue
+      const file = raw as { path?: unknown; description?: unknown }
+      if (typeof file.path !== 'string' || file.path.trim().length === 0) continue
+      const key = `${sessionId}:${String(turn)}:${file.path}`
+      if (!markDelivered(key)) continue
+      const declared = isAbsolute(file.path) ? resolve(file.path) : resolve(workspace.path, file.path)
+      let actual: string
+      let root: string
+      try {
+        [actual, root] = await Promise.all([realpath(declared), realpath(workspace.path)])
+      } catch (error) {
+        stderr(`deliverable: cannot resolve ${declared}: ${String(error)}`)
+        continue
+      }
+      if (actual !== root && !actual.startsWith(`${root}${sep}`)) {
+        await sendTo(chatId, threadId, `deliverable not sent: \`${basename(actual)}\` is outside workspace **${workspace.title}**.`).catch(() => undefined)
+        continue
+      }
+      const info = await stat(actual).catch(() => undefined)
+      if (info === undefined || !info.isFile()) continue
+      if (info.size > MAX_DELIVERABLE_BYTES) {
+        await sendTo(
+          chatId,
+          threadId,
+          `deliverable not sent: \`${basename(actual)}\` is ${formatBytes(info.size)}; Telegram accepts documents up to 50 MB. Open it in the Web UI.`,
+        ).catch(() => undefined)
+        continue
+      }
+      const description = typeof file.description === 'string' ? file.description.trim() : ''
+      const caption = truncate(
+        target === undefined || target.chatId === 0
+          ? `${context}${description.length === 0 ? '' : ` — ${description}`}`
+          : (description.length > 0 ? description : `Delivered from ${title}`),
+        1024,
+      )
+      try {
+        await botPool.takeMain(chatId)
+        await client.sendDocument(chatId, await readFile(actual), basename(actual), {
+          ...(threadId === 0 ? {} : { threadId }),
+          ...(caption.length === 0 ? {} : { caption }),
+        })
+      } catch (error) {
+        logger.warn(`dsh-telegram-connector: cannot send deliverable ${actual}: ${String(error)}`)
+        await sendTo(chatId, threadId, `could not send deliverable \`${basename(actual)}\` to Telegram: ${error instanceof Error ? error.message : String(error)}`).catch(() => undefined)
+      }
+    }
+  }
+
+  ctx.on('session/event', (session, event: SessionEvent) => {
+    // `deliverables/presented` is declared by the present tool, not by the
+    // session type this plugin imports; keep the boundary explicitly unknown.
+    const custom = event as { type: string; data?: unknown }
+    if (custom.type !== 'deliverables/presented') return
+    void deliverPresented(session, custom.data).catch((error: unknown) => {
+      stderr(`deliverable forwarding failed: ${String(error)}`)
+    })
+  })
 
   /**
    * One sink per topic, whichever surface drives it. A Telegram turn streams and

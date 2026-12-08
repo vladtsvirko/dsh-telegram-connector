@@ -235,6 +235,7 @@ update → allowlist → private? control
         session/event assistant/message → accumulate → throttled edit
         turn end → final edit
         session/event outside a runtime → mirror into its topic
+        deliverables/presented → upload the declared file (topic, dashboard or control chat)
 ```
 
 - One message per turn, edited in place, throttle `editIntervalMs` (1.2 s).

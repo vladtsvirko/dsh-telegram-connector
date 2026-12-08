@@ -387,6 +387,39 @@ export class TelegramClient {
   }
 
   /**
+   * Upload a local file as a document. The Bot API accepts JSON for ordinary
+   * calls but files must be `multipart/form-data`; the caller owns the size
+   * check (the public limit is 50 MB) and the filename.
+   */
+  async sendDocument(
+    chatId: number,
+    data: Uint8Array,
+    filename: string,
+    options: { threadId?: number; caption?: string } = {},
+  ): Promise<TgMessage> {
+    const form = new FormData()
+    form.set('chat_id', String(chatId))
+    if (options.threadId !== undefined && options.threadId !== 0) {
+      form.set('message_thread_id', String(options.threadId))
+    }
+    const caption = options.caption?.trim() ?? ''
+    if (caption.length > 0) form.set('caption', caption.slice(0, 1024))
+    const bytes = new Uint8Array(data.byteLength)
+    bytes.set(data)
+    form.set('document', new Blob([bytes]), filename)
+    const response = await fetch(`${TG_API}/bot${this.token}/sendDocument`, {
+      method: 'POST',
+      body: form,
+      signal: AbortSignal.timeout(this.options.downloadTimeoutMs ?? DEFAULT_DOWNLOAD_TIMEOUT_MS),
+    })
+    const envelope = (await response.json()) as TgEnvelope<TgMessage>
+    if (!envelope.ok) {
+      throw new TelegramApiError('sendDocument', envelope.description ?? 'unknown error', envelope.error_code, envelope.parameters?.retry_after)
+    }
+    return envelope.result as TgMessage
+  }
+
+  /**
    * Publish the command menu. `scope` defaults to all private chats; the group
    * scope is a separate call because Telegram keeps them apart.
    */

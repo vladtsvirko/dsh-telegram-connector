@@ -37,6 +37,11 @@ versions are in [`COMPATIBILITY.md`](COMPATIBILITY.md).
   adds a workspace; existing topics gain their `[Workspace]` prefixes, and
   `/sync` adopts every active session in every attached workspace. Archived
   sessions are skipped.
+- **Files the agent presents reach Telegram.** A successful `present` uploads
+  the file as a document (up to the Bot API's 50 MB) into the bound topic, or
+  into the workspace dashboard / control chat when the session has no topic.
+  Only regular files inside the session workspace are sent; oversized files get
+  a clear notice instead of a silent drop.
 - **Web ↔ phone continuity.** `/sync` adopts sessions created in the web UI,
   creates a topic for each and replays the tail of the conversation. Renaming
   round-trips both ways, and closing a topic archives its session. Archiving
@@ -181,7 +186,7 @@ install without the setup.
 The connector is published to npm as an exact version:
 
 ```sh
-dsh plugin --profile web add dsh-telegram-connector@0.24.1
+dsh plugin --profile web add dsh-telegram-connector@0.25.0
 ```
 
 The registry tarball already contains the built `lib/`, so there is no
@@ -212,7 +217,7 @@ cat >> "$DSH_HOME/profiles/web/pnpm-workspace.yaml" <<'YAML'
 allowBuilds:
   dsh-telegram-connector@https://github.com/vladtsvirko/dsh-telegram-connector.git: true
 YAML
-dsh plugin --profile web add github:vladtsvirko/dsh-telegram-connector#v0.24.1
+dsh plugin --profile web add github:vladtsvirko/dsh-telegram-connector#v0.25.0
 ```
 
 That path runs the package's `prepare` build; pnpm ≥ 10 refuses it until the
