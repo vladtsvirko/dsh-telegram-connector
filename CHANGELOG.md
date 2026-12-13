@@ -1,3 +1,14 @@
+## 0.26.0
+
+- **DSH 0.3.0 line supported.** The peer range widens to `<0.4.0-0`. The 0.3.0
+  API keeps every symbol the connector uses — `agents.create`/`resume`,
+  `SessionId`, `SessionEvent`, `session/event`, `agent.model` and
+  `createUserMessage` — so no code change was needed. `dsh-agent` adds
+  `parentSource`/`createFromData`, `dsh-session` moves the `Session` class to
+  `./session.ts` (type export at the root), and `dsh-llm` drops
+  `assertUsableApiKey`; none are used here.
+- Typecheck, the full test suite and the build pass against `0.3.0-rc.1`.
+
 ## 0.25.1
 
 - **Model switches use DSH's durable selection.** `/model` — the command, the
