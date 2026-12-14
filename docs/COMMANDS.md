@@ -215,7 +215,7 @@ label.
 | `/sessions` | dashboard: path, workspace id, sessions |
 | `/status [session]` | dashboard summary (sessions, model route, poller, timezone); with a session, that session's id, topic, model and agent state |
 | `/dashboard` | claim this empty topic as the dashboard and post its button card |
-| `/sync [workspace]` | adopt every active session in every attached workspace (or one): topic + history replay; archived sessions skipped; paced to Telegram limits |
+| `/sync [workspace]` | adopt every active session in every attached workspace (or one): topic + history replay; delete topics of archived sessions; paced to Telegram limits |
 | `/archived` | archived sessions and whether they have a topic |
 | `/unarchive [workspace] <id\|all>` | restore archived sessions and create their topics; a shared group needs the workspace |
 | `/rename <session> <title>` | rename session and topic |
@@ -236,9 +236,11 @@ The Telegram command menu is registered per chat type, not per topic, so a
 session topic still lists the dashboard commands in its `/` menu; the bot
 answers them with a pointer to the dashboard instead of running them.
 
-`/sync` decides per session: archived → skip; bound → probe the topic and keep
-the binding only if it answers; otherwise create a topic and replay the last 20
-messages. Safe to repeat; the second run reports `adopted 0`.
+`/sync` decides per session: archived → delete its topic and binding; bound →
+probe the topic and keep the binding only if it answers; otherwise create a
+topic and replay the last 20 messages. Sessions missing from the workspace
+index are discovered from the session corpus by cwd. Safe to repeat; the second
+run reports `adopted 0`.
 
 It paces itself to Telegram's group limits (about one call per second, twenty
 per minute) and retries a 429 after `retry_after`. When a wait is enforced it

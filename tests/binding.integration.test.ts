@@ -149,6 +149,75 @@ describe('session bookkeeping', () => {
     expect(state.sessions[`${CHAT_ID}:${THREAD_ID}`]?.sessionId).toBe(SESSION_ID)
     expect(harness.calls.some((call) => call.method === 'createForumTopic')).toBe(false)
   }, 20_000)
+
+  it('/sync deletes the topic and binding of an archived session', async () => {
+    const harness = await start(await boot())
+    harness.registry.archivedSessionIds.push(SESSION_ID)
+    harness.pushUpdate(harness.makeUpdate({ text: '/sync', threadId: 0 }))
+    const summary = await harness.waitFor(
+      () => harness.edited.find((call) => callText(call).includes('archived topic(s) deleted')
+        && callText(call).includes('dead binding')),
+      'the sync summary after deleting the archived topic',
+      8000,
+    )
+    expect(callText(summary)).toContain('1 archived topic(s) deleted')
+    expect(harness.calls.some((call) => call.method === 'deleteForumTopic'
+      && call.params.message_thread_id === THREAD_ID)).toBe(true)
+    const state = await bindings(harness)
+    expect(state.sessions[`${CHAT_ID}:${THREAD_ID}`]).toBeUndefined()
+  }, 20_000)
+
+  it('/sync adopts a top-level session missing from the workspace index', async () => {
+    // The Web UI can create a session before the workspace registry's cached
+    // ownership list includes it. The session corpus still knows its cwd, so
+    // /sync must discover and attach it instead of silently missing the topic.
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-sync-discovery-'))
+    const workspaceRoot = join(dir, 'workspace')
+    const harness = await start(await boot({ workspaceRoot }, {
+      dir,
+      services: {
+        sessionQuery: {
+          listSessions: async () => [
+            { header: { id: 'sess-orphan', cwd: workspaceRoot, isSeeded: false }, live: true, persisted: true },
+            { header: { id: 'sess-child', cwd: workspaceRoot, origin: 'subagent', delegationDepth: 1 }, live: true, persisted: true },
+            { header: { id: 'sess-other-cwd', cwd: join(dir, 'elsewhere') }, live: true, persisted: true },
+          ],
+        },
+      },
+    }))
+    harness.pushUpdate(harness.makeUpdate({ text: '/sync', threadId: 0 }))
+    const summary = await harness.waitFor(
+      () => harness.edited.find((call) => callText(call).includes('dead binding')),
+      'the sync summary after discovering the session',
+      12_000,
+    )
+    expect(callText(summary)).toContain('adopted 1')
+    const created = harness.calls.filter((call) => call.method === 'createForumTopic')
+    expect(created).toHaveLength(1)
+    expect(String(created[0]!.params.name)).toBe('session orphan')
+    const state = await bindings(harness)
+    expect(Object.values(state.sessions).some((row) => row.sessionId === 'sess-orphan')).toBe(true)
+    expect(Object.values(state.sessions).some((row) => row.sessionId === 'sess-child')).toBe(false)
+    expect(Object.values(state.sessions).some((row) => row.sessionId === 'sess-other-cwd')).toBe(false)
+    expect(harness.registry.attached).toContain('sess-orphan')
+  }, 20_000)
+
+  it('/sync reports a failed topic creation instead of silently stopping', async () => {
+    const harness = await start(await boot({}, {
+      failSend: (call) => (call.method === 'createForumTopic' ? 'Bad Request: CHAT_ADMIN_REQUIRED' : undefined),
+    }))
+    harness.registry.attached.push('sess-new')
+    harness.pushUpdate(harness.makeUpdate({ text: '/sync', threadId: 0 }))
+    const summary = await harness.waitFor(
+      () => harness.edited.find((call) => callText(call).includes('could not be created')),
+      'the sync summary that reports the failed topic creation',
+      8000,
+    )
+    expect(callText(summary)).toContain('1 session topic(s) could not be created')
+    expect(callText(summary)).toContain('CHAT_ADMIN_REQUIRED')
+    const state = await bindings(harness)
+    expect(Object.values(state.sessions).some((row) => row.sessionId === 'sess-new')).toBe(false)
+  }, 20_000)
 })
 
 describe('who may administer', () => {

@@ -1,7 +1,8 @@
 /**
  * A group may host several workspaces. The topic→workspace relation is then
  * carried by the `[Workspace]` prefix, and `/sync` must adopt every active
- * session in every attached workspace while skipping archived ones.
+ * session in every attached workspace while leaving archived sessions without
+ * new topics.
  */
 
 import { mkdtemp, readFile } from 'node:fs/promises'
@@ -81,7 +82,7 @@ describe('a group with several workspaces', () => {
     expect(created?.topicTitle).toBe('Hello')
   }, 20_000)
 
-  it('syncs every active session in every workspace, with prefixes, and skips archived ones', async () => {
+  it('syncs every active session in every workspace, with prefixes, and does not create archived topics', async () => {
     const { harness, otherPath } = await multiBoot({
       extraSessions: ['sess-other-1', 'sess-archived-1'],
       archived: ['sess-archived-1'],
@@ -94,7 +95,7 @@ describe('a group with several workspaces', () => {
       'the multi-workspace sync summary',
       12_000,
     )
-    expect(callText(summary)).toContain('1 archived skipped')
+    expect(callText(summary)).toContain('0 archived topic(s) deleted')
     expect(createdTopics(harness)).toContain('[Other Workspace] session ther-1')
     expect(createdTopics(harness).some((name) => name.includes('archived'))).toBe(false)
 

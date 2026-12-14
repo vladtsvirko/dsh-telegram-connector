@@ -447,7 +447,7 @@ export const COMMANDS: CommandDoc[] = [
     usage: '/sync [workspace]',
     summary: 'adopt sessions created in the web UI',
     details:
-      'Adopts every active session in every workspace attached to the group (or only the named workspace). Archived sessions are skipped. An existing topic is probed and kept only if it answers; the rest get a topic and a replay of their last 20 messages. In a shared group new topics are prefixed `[Workspace]`. Safe to repeat.',
+      'Adopts every active session in every workspace attached to the group (or only the named workspace), including sessions the workspace index has not attached yet. Archived sessions lose their topics and bindings. An existing topic is probed and kept only if it answers; the rest get a topic and a replay of their last 20 messages. In a shared group new topics are prefixed `[Workspace]`. Safe to repeat.',
     surfaces: ['dashboard'],
     group: 'sessions',
   },

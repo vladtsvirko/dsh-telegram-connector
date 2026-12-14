@@ -267,6 +267,31 @@ interface WorkspaceRegistry {
   unarchiveSession(sessionId: string): Promise<void>
 }
 
+/** One live-preferred record from `sessionQuery.listSessions()`. */
+interface SessionListRecord {
+  header?: {
+    id?: unknown
+    cwd?: unknown
+    origin?: unknown
+    delegationDepth?: unknown
+  }
+  live?: unknown
+  persisted?: unknown
+}
+
+/**
+ * The part of `sessionQuery` that `/sync` needs for discovery. The workspace
+ * registry is the authoritative ownership list, but its in-memory projection
+ * can lag behind the session corpus for sessions created outside the Web UI's
+ * attach path; `/sync` checks the corpus so a user session never stays
+ * invisible to Telegram just because it is missing from that projection.
+ */
+interface SessionQueryService {
+  listSessions?: (signal?: AbortSignal) => Promise<unknown[]>
+  readSession?: (id: string) => unknown
+  readTitle?: (id: string) => unknown
+}
+
 /**
  * Optional host services.
  *
@@ -7199,7 +7224,54 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
     }
 
     const archived = new Set((registry.archivedSessionIds ?? []).map(String))
-    const total = targets.reduce((sum, entry) => sum + entry.target.sessionIds.length, 0)
+    const targetWorkspaceIds = new Set(targets.map(({ workspaceId }) => workspaceId))
+
+    // The workspace registry is the normal source of truth, but a session
+    // created in the Web UI can be absent from its cached ownership list while
+    // already existing in the session corpus. A topic for such a session would
+    // otherwise never be created by `/sync`. Read the corpus once and attach
+    // ordinary top-level sessions whose canonical cwd is this workspace;
+    // subagent/side children are deliberately not user topics.
+    const sessionQuery = serviceOf<SessionQueryService>(ctx, 'sessionQuery')
+    let corpus: SessionListRecord[] | undefined
+    if (sessionQuery?.listSessions !== undefined) {
+      try {
+        corpus = (await sessionQuery.listSessions()) as SessionListRecord[]
+      } catch (error) {
+        stderr(`sync: cannot list sessions for discovery: ${String(error)}`)
+      }
+    }
+    const sessionsByWorkspace = new Map<string, string[]>()
+    for (const { workspaceId, workspace, target } of targets) {
+      const ids = target.sessionIds.map(String)
+      const known = new Set(ids)
+      const wanted = resolve(workspace.path)
+      for (const record of corpus ?? []) {
+        const header = record.header
+        if (header === undefined || header === null || typeof header !== 'object') continue
+        if (header.origin === 'subagent' || header.origin === 'side') continue
+        if (typeof header.delegationDepth === 'number' && header.delegationDepth > 0) continue
+        if (typeof header.id !== 'string' || typeof header.cwd !== 'string') continue
+        const sessionId = header.id
+        if (known.has(sessionId) || archived.has(sessionId)) continue
+        let cwd = ''
+        try {
+          cwd = resolve(header.cwd)
+        } catch {
+          continue
+        }
+        if (cwd !== wanted) continue
+        try {
+          await target.attachSession(sessionId)
+          known.add(sessionId)
+          ids.push(sessionId)
+        } catch (error) {
+          stderr(`sync: cannot attach ${sessionId} to ${workspace.path}: ${String(error)}`)
+        }
+      }
+      sessionsByWorkspace.set(workspaceId, ids)
+    }
+    const total = [...sessionsByWorkspace.values()].reduce((sum, ids) => sum + ids.length, 0)
     let card: TgMessage | undefined
     let lastEdit = 0
     let lastText = ''
@@ -7235,7 +7307,11 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
       logger.warn(`dsh-telegram-connector: cannot post the sync card: ${String(error)}`)
     }
     let created = 0
-    let skipped = 0
+    let archivedDeleted = 0
+    let archivedDeleteFailed = 0
+    let archivedDeleteProblem = ''
+    let createFailed = 0
+    let createProblem = ''
     let purged = 0
     let kept = 0
     let live = 0
@@ -7276,13 +7352,48 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
     // is only worth keeping if its thread still answers, and that has to be
     // checked in the same pass that would otherwise skip the session.
     let checked = 0
+    const checkedSessions = new Set<string>()
+
+    // An archived session keeps its ownership slot in DSH, so `/sync` must
+    // reconcile its topic explicitly: a session archived from the Web UI has no
+    // local `/close` call to close its topic, and skipping it used to leave the
+    // topic (and its binding) behind forever.
+    const archivedBindings = sessionsOfChat(bindings, chatId)
+      .filter(([, bound]) => targetWorkspaceIds.has(bound.workspaceId) && archived.has(bound.sessionId))
+    for (const [threadId, bound] of archivedBindings) {
+      await renderSync(`**sync** — deleting topics for archived sessions (${String(archivedDeleted)} done)`)
+      try {
+        await paced(() => client.deleteForumTopic(chatId, threadId))
+      } catch (error) {
+        // A topic deleted by hand is already in the desired state; only a real
+        // failure keeps the binding so a later sync can try again.
+        if (!isTopicGone(error)) {
+          archivedDeleteFailed += 1
+          if (archivedDeleteProblem.length === 0) archivedDeleteProblem = topicFailureText(error)
+          continue
+        }
+      }
+      const runtime = runtimes.get(runtimeKey(chatId, threadId))
+      if (runtime !== undefined) {
+        await disposeRuntime(runtime)
+        runtimes.delete(runtimeKey(chatId, threadId))
+      }
+      clearStagedForTopic(chatId, threadId)
+      forgetProcessCard(bound.sessionId)
+      removeSession(bindings, chatId, threadId)
+      forgetTopicTitle(chatId, threadId)
+      await persist()
+      archivedDeleted += 1
+    }
+
     for (const { workspaceId, workspace, target } of targets) {
-      for (const raw of target.sessionIds) {
-        checked += 1
+      for (const raw of sessionsByWorkspace.get(workspaceId) ?? target.sessionIds.map(String)) {
         const sessionId = String(raw)
+        if (checkedSessions.has(sessionId)) continue
+        checkedSessions.add(sessionId)
+        checked += 1
         if (archived.has(sessionId)) {
-          skipped += 1
-          await renderSync(`**sync** · ${String(checked)}/${String(total)} checked · adopted ${String(created)} · archived ${String(skipped)}`)
+          await renderSync(`**sync** · ${String(checked)}/${String(total)} checked · adopted ${String(created)} · archived ${String(archivedDeleted)} deleted`)
           continue
         }
 
@@ -7351,11 +7462,15 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
       try {
         topic = await paced(() => createTopic(chatId, title, true))
       } catch (error) {
-        return finishSync(
-          `sync stopped while waiting for Telegram: ${error instanceof Error ? error.message : String(error)}`,
-        )
+        createFailed += 1
+        if (createProblem.length === 0) createProblem = error instanceof Error ? error.message : String(error)
+        break
       }
-      if (topic?.threadId === undefined) break
+      if (topic?.threadId === undefined) {
+        createFailed += 1
+        if (createProblem.length === 0) createProblem = topic?.error ?? 'unknown error'
+        continue
+      }
       const threadId = topic.threadId
       setSession(bindings, chatId, threadId, { workspaceId, sessionId, title: bare, topicTitle: title })
       topicTitles.set(topicKey(chatId, threadId), title)
@@ -7368,7 +7483,13 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
 
     return finishSync(
       [
-        `**sync** — adopted ${String(created)} across ${String(targets.length)} workspace(s); ${String(skipped)} archived skipped; ${String(purged)} dead binding(s) replaced.`,
+        `**sync** — adopted ${String(created)} across ${String(targets.length)} workspace(s); ${String(archivedDeleted)} archived topic(s) deleted; ${String(purged)} dead binding(s) replaced.`,
+        archivedDeleteFailed > 0
+          ? `${String(archivedDeleteFailed)} archived topic(s) could not be deleted${archivedDeleteProblem.length > 0 ? ` — ${truncate(archivedDeleteProblem, 180)}` : ''}.`
+          : '',
+        createFailed > 0
+          ? `${String(createFailed)} session topic(s) could not be created${createProblem.length > 0 ? ` — ${truncate(createProblem, 180)}` : ''}.`
+          : '',
         entries.length > targets.length
           ? `${String(entries.length - targets.length)} attached workspace(s) are missing from the runtime; their sessions were not synced.`
           : '',

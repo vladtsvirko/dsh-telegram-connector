@@ -1,3 +1,23 @@
+## 0.26.1
+
+- **`/sync` deletes topics for archived sessions.** A session archived from the
+  Web UI kept its topic and binding forever because `/sync` skipped archived
+  sessions. It now deletes the topic, disposes its runtime and removes the
+  binding; a topic already deleted by hand is cleaned up the same way, while a
+  transient Telegram failure keeps the binding for the next sync and is
+  reported.
+- **Sessions missing from the workspace index are adopted.** `/sync` now reads
+  the session corpus once, finds ordinary top-level sessions whose canonical
+  cwd is an attached workspace, attaches them to that workspace and creates
+  their topics. Subagent and side conversations are not turned into topics.
+- **Failed topic creation is no longer silent.** `/sync` used to stop its
+  creation loop without explanation when Telegram refused a topic. It now
+  continues with the remaining sessions and reports the failure (and the
+  affected count) in the summary.
+- Regression tests cover archived topic deletion, corpus-based discovery
+  (including subagent/other-workspace exclusions) and creation-failure
+  reporting.
+
 ## 0.26.0
 
 - **DSH 0.3.0 line supported.** The peer range widens to `<0.4.0-0`. The 0.3.0

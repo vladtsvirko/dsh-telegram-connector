@@ -36,7 +36,7 @@ versions are in [`COMPATIBILITY.md`](COMPATIBILITY.md).
 - **A group may host several workspaces.** `/bind` (or another startgroup link)
   adds a workspace; existing topics gain their `[Workspace]` prefixes, and
   `/sync` adopts every active session in every attached workspace. Archived
-  sessions are skipped.
+  sessions lose their topics.
 - **Files the agent presents reach Telegram.** A successful `present` uploads
   the file as a document (up to the Bot API's 50 MB) into the bound topic, or
   into the workspace dashboard / control chat when the session has no topic.
@@ -45,7 +45,7 @@ versions are in [`COMPATIBILITY.md`](COMPATIBILITY.md).
 - **Web ↔ phone continuity.** `/sync` adopts sessions created in the web UI,
   creates a topic for each and replays the tail of the conversation. Renaming
   round-trips both ways, and closing a topic archives its session. Archiving
-  from the web UI is **not** mirrored: run `/close` for that.
+  from the web UI is reconciled by `/sync`, which deletes the stale topic.
 - **Streaming replies.** One message per turn, edited in place as the model
   writes. Telegram rich messages render Markdown headings and lists natively;
   **tables are rewritten before sending** — a monospaced code block when they
@@ -144,7 +144,7 @@ clean.
 | Telegram agent context (`src/telegram-prompt.ts`) | done — per-session prompt section + `telegram-rich-text` skill |
 | Bindings (`src/bindings.ts`) | done — atomic JSON, v2 schema |
 | Control plane, groups, topics, streaming | done |
-| Sync: workspace ⇄ group, session ⇄ topic, topic close ⇄ session archive | done (an archive made in the web UI is not mirrored) |
+| Sync: workspace ⇄ group, session ⇄ topic, topic close ⇄ session archive | done (`/sync` deletes topics for archives made in the web UI) |
 | `/sync` adoption + history replay | done |
 | Plugins surface (`src/plugins.ts`) | done — list, info, add with confirm, enable/disable, remove |
 
@@ -187,7 +187,7 @@ install without the setup.
 The connector is published to npm as an exact version:
 
 ```sh
-dsh plugin --profile web add dsh-telegram-connector@0.26.0
+dsh plugin --profile web add dsh-telegram-connector@0.26.1
 ```
 
 The registry tarball already contains the built `lib/`, so there is no
@@ -218,7 +218,7 @@ cat >> "$DSH_HOME/profiles/web/pnpm-workspace.yaml" <<'YAML'
 allowBuilds:
   dsh-telegram-connector@https://github.com/vladtsvirko/dsh-telegram-connector.git: true
 YAML
-dsh plugin --profile web add github:vladtsvirko/dsh-telegram-connector#v0.26.0
+dsh plugin --profile web add github:vladtsvirko/dsh-telegram-connector#v0.26.1
 ```
 
 That path runs the package's `prepare` build; pnpm ≥ 10 refuses it until the
@@ -349,7 +349,7 @@ not one workspace.
 | `/new [workspace] [title]` | mint a session and create its topic; the workspace is required when several share the group |
 | `/sessions` · `/status` | dashboard; `/status <session>` shows one session |
 | `/dashboard` | make this empty topic the command surface |
-| `/sync [workspace]` | adopt every active session in every attached workspace (or one): topic + history per session; archived ones are skipped |
+| `/sync [workspace]` | adopt every active session in every attached workspace (or one): topic + history per session; delete topics of archived sessions |
 | `/archived` | archived sessions and whether they have a topic |
 | `/unarchive [workspace] <id\|all>` | restore archived sessions, create topics; a shared group needs the workspace |
 | `/rename <session> <title>` | rename session and topic |
@@ -406,10 +406,12 @@ DSH state is the truth; Telegram follows it.
 
 `/sync` is the explicit adoption step. It walks every workspace attached to the
 group (or the one named in `/sync <workspace>`) and decides per session:
-archived → skip; bound → probe the topic with a message send and delete it,
-keeping the binding if it answers and dropping it if not; otherwise create a
-topic, bind it, and replay the last 20 messages as one transcript. It is safe to
-run repeatedly — the second run reports `adopted 0`.
+archived → delete its topic and binding; bound → probe the topic with a message
+send and delete it, keeping the binding if it answers and dropping it if not;
+otherwise create a topic, bind it, and replay the last 20 messages as one
+transcript. Sessions missing from the workspace index are discovered from DSH's
+session corpus by cwd, then attached. It is safe to run repeatedly — the second
+run reports `adopted 0`.
 
 In a shared group every created or adopted topic is named `[Workspace] title`;
 the prefix is routing as well as a label. `/sync` also rewrites old bare names
@@ -544,7 +546,7 @@ session it has open.
 | `You are not authorized` with an id | add that id to `allowedUserIds` |
 | bot ignores plain messages in topics | privacy mode is on — BotFather → `/setprivacy` → Disable |
 | `could not create the session topic` | bot is not admin, or lacks *Manage Topics* |
-| `/sync` reports `adopted 0` | every session is archived, already bound to a live topic, or the workspace id does not match — check `/archived` and the dashboard |
+| `/sync` reports `adopted 0` | every active session is already bound to a live topic, or the workspace id does not match — check `/sessions` and `/archived` |
 | `this session is held by another client` | something owns the session's write handle; the refusal says which. **Another topic of this group** already runs it — send there, or `/forget` this binding (no restart helps). **A web UI tab** — the message is queued; **Take over** asks, then restarts dsh and releases every handle. **Another dsh process** over the same data directory — stop it first (`sudo systemctl stop dsh.service`); a restart of this runtime cannot clear its lock, and `./install.sh --doctor` names it |
 | nothing happens after adding the plugin | token is empty — the connector logs a warning and stays idle |
 | group title never follows a rename | bot lacks *Change Info* in that group |

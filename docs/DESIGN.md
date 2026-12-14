@@ -40,8 +40,9 @@ initiated in the private chat; conversations happen in group topics.
 
 - Workspace renamed in the UI → group renamed (`setChatTitle`).
 - Group renamed by hand → `workspaceController.rename`.
-- Session archived in the UI → no automatic close yet (see §16, *open*);
-  `/close` does both, and closing the topic by hand archives the session.
+- Session archived in the UI → `/sync` deletes its topic and binding (no
+  automatic reconcile yet, see §16, *open*); `/close` archives and closes, and
+  closing the topic by hand archives the session.
 - Workspace deleted in the UI → notice in the control chat; the group is left
   alone, because only a human can delete a group.
 
@@ -177,14 +178,17 @@ live.
 | topic closed / reopened by hand | session archived / unarchived |
 | workspace has no group | reminder with the startgroup link, once per process |
 | workspace deleted in UI | notice in the control chat |
-| `/sync` | every active session in every attached workspace gets a topic, binding and history replay; archived ones are skipped |
+| `/sync` | every active session in every attached workspace gets a topic, binding and history replay; archived sessions lose their topics and bindings |
 | `/unarchive` | archived sessions return as topics; a shared group needs the workspace |
 
 `/sync` decides **per session** rather than from a precomputed "already known"
-set: archived → skip; bound → probe the topic with a real send-and-delete and
-keep the binding only if it answers; otherwise create a topic, bind it and
-replay the tail. A binding pointing at a deleted topic can therefore never mask
-a live session, and a second run reports `adopted 0`.
+set: archived → delete its topic and binding; bound → probe the topic with a
+real send-and-delete and keep the binding only if it answers; otherwise create
+a topic, bind it and replay the tail. The session corpus is also checked by cwd
+for top-level user sessions missing from the workspace index, so a session
+created outside the normal attach path is still adopted. A binding pointing at
+a deleted topic can therefore never mask a live session, and a second run
+reports `adopted 0`.
 
 History replay reads the session log through `sessionQuery.readSession`, drops
 harness-injected context (runtime snapshots, per-turn timestamps), quotes both
@@ -565,9 +569,9 @@ log is the next step if that failure mode matters.
   (`setPluginEnabled`) are only reachable from the Web plugin page.
 - Plugin updates: an already-installed spec is refused by `inspect`, so an
   update is a removal plus an installation, or the host CLI.
-- Archive set → close/reopen topics automatically (today `/close` and the
-  topic-close service message do it; the reconciler does not poll the archive
-  set).
+- Archive set → delete/reopen topics automatically on `/sync` (today `/close`
+  and the topic-close service message handle a topic, and `/sync` deletes an
+  archived session's topic; the reconciler does not poll the archive set).
 - Re-bootstrap when the configured dashboard topic disappears.
 - `/cleanhistory`: deleting earlier bot messages is parked — the Bot API offers
   no message enumeration, and the 48-hour delete window makes any ring buffer
