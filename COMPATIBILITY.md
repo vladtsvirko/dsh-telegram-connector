@@ -6,6 +6,7 @@ every release.
 
 | Connector | DSH | Status | Notes |
 |---|---|---|---|
+| 0.27.0 | `0.3.0-rc.1` | needs UAT | packages Telegram's official LLM prompt for HTML widgets as the `telegram-widgets` runtime skill; both packaged skills register together |
 | 0.26.1 | `0.3.0-rc.1` | needs UAT | `/sync` deletes topics for archived sessions, discovers sessions missing from the workspace index by cwd, and reports failed topic creation instead of stopping silently |
 | 0.26.0 | `0.3.0-rc.1` | needs UAT | DSH 0.3 line: peers widened to `<0.4.0-0`; no code change; typecheck, 316 tests and build pass; VM mount on 0.3.0 |
 | 0.25.1 | `0.2.2-rc.5` | needs UAT | durable model selection: `/model` records through the agent model API, an idle choice is applied when the agent starts, and a Web UI selection is adopted; dev dependencies on 0.2.2 |

@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest'
 import {
   TELEGRAM_PROMPT_SECTION,
   installTelegramPrompt,
-  registerTelegramSkill,
+  registerTelegramSkills,
   telegramSkill,
   telegramSkillBody,
+  telegramSkills,
+  telegramWidgetSkill,
+  telegramWidgetSkillBody,
 } from '../src/telegram-prompt.js'
 
 describe('Telegram prompt section', () => {
@@ -42,28 +45,44 @@ describe('Telegram rich-text skill', () => {
     expect(body).not.toMatch(/^---\nname:/)
   })
 
-  it('registers the skill with metadata and content', () => {
+  it('registers the packaged skills with metadata and content', () => {
     const skills: unknown[] = []
     const ctx = {
       get: (name: string) => name === 'skills'
         ? { register: (skill: unknown) => skills.push(skill) }
         : undefined,
     } as never
-    expect(registerTelegramSkill(ctx)).toBe(true)
-    expect(skills).toHaveLength(1)
-    const skill = skills[0] as { name: string; content: string; whenToUse?: string }
-    expect(skill.name).toBe('telegram-rich-text')
-    expect(skill.content).toContain('## Quick reference')
-    expect(skill.whenToUse).toContain('Telegram')
+    expect(registerTelegramSkills(ctx)).toBe(true)
+    expect(skills).toHaveLength(2)
+    const rich = skills[0] as { name: string; content: string; whenToUse?: string }
+    const widget = skills[1] as { name: string; content: string; whenToUse?: string }
+    expect(rich.name).toBe('telegram-rich-text')
+    expect(rich.content).toContain('## Quick reference')
+    expect(rich.whenToUse).toContain('Telegram')
+    expect(widget.name).toBe('telegram-widgets')
+    expect(widget.content).toContain('You write Telegram widgets.')
+    expect(widget.whenToUse).toContain('Telegram')
   })
 
   it('returns the skill definition for callers that only need metadata', () => {
     const skill = telegramSkill()
     expect(skill?.name).toBe('telegram-rich-text')
     expect(skill?.invocation).toEqual({ modelInvocable: true, userInvocable: true })
+    const widget = telegramWidgetSkill()
+    expect(widget?.name).toBe('telegram-widgets')
+    expect(widget?.invocation).toEqual({ modelInvocable: true, userInvocable: true })
+    expect(telegramSkills().map((entry) => entry.name)).toEqual(['telegram-rich-text', 'telegram-widgets'])
+  })
+
+  it('loads the official widget prompt without frontmatter', () => {
+    const body = telegramWidgetSkillBody()
+    expect(body).toContain('You write Telegram widgets.')
+    expect(body).toContain('TELEGRAMWIDGET')
+    expect(body).toContain('writing-widgets-with-an-llm')
+    expect(body).not.toMatch(/^---\nname:/)
   })
 
   it('no-ops when the skills service is absent', () => {
-    expect(registerTelegramSkill({ get: () => undefined } as never)).toBe(false)
+    expect(registerTelegramSkills({ get: () => undefined } as never)).toBe(false)
   })
 })

@@ -1,3 +1,16 @@
+## 0.27.0
+
+- **Telegram widget authoring skill.** Telegram's official LLM prompt for
+  writing widgets (the rules for the 32 KB/4 KB limits, theme variables,
+  supported HTML/CSS/JS, state and lifecycle) is packaged as the
+  `telegram-widgets` runtime skill, copied from the widgets guide with the
+  production-availability caveat noted. Both packaged skills are registered
+  together at connector load; `/telegram-widgets` loads it like any other
+  user-invocable skill.
+- The runtime skill loader now registers a list of packaged skills rather than
+  one hard-coded file; missing one is not fatal to the other.
+- Tests cover both skill registrations and the widget prompt content.
+
 ## 0.26.1
 
 - **`/sync` deletes topics for archived sessions.** A session archived from the

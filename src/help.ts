@@ -93,7 +93,7 @@ export const COMMANDS: CommandDoc[] = [
     summary: 'list user-invocable skills and how to load them',
     details:
       'Run `/<name>` to load a user-invocable skill; the skill instructions are injected into that turn. The list is read live from the workspace skill catalog. Media sent with a skill is attached to that turn.',
-    examples: ['/skills', '/skill telegram-rich-text', '/telegram-rich-text'],
+    examples: ['/skills', '/skill telegram-rich-text', '/telegram-rich-text', '/telegram-widgets'],
     surfaces: ['session'],
     group: 'start',
   },

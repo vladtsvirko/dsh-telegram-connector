@@ -86,6 +86,10 @@ versions are in [`COMPATIBILITY.md`](COMPATIBILITY.md).
   sheet is a runtime skill (`telegram-rich-text`). Headings, lists, details,
   math, footnotes and `<tg-time>` render natively; tables are converted to a
   code block or a bullet list on the way out (see above).
+- **Widget authoring guidance.** Telegram's own LLM prompt for writing HTML
+  widgets is packaged as the `telegram-widgets` runtime skill, alongside the
+  rich-text skill. It is loadable on demand and stays useful while the
+  production `sendWidget` endpoint is unavailable.
 - **Commands live in one place.** A dashboard topic holds `/new`, `/sync`,
   `/close`, `/rename`, `/model` and friends; session topics accept plain text.
 - **Plugins from the chat.** `/plugins` lists the profile's bundles, `/plugins add`
@@ -141,7 +145,7 @@ clean.
 |---|---|
 | Bot API client (`src/telegram.ts`) | done — topics, titles, close/reopen, deletes |
 | Rendering (`src/render.ts`) | done — rich Markdown, tables as a code block or bullets, HTML/plain fallbacks, fence- and table-aware split |
-| Telegram agent context (`src/telegram-prompt.ts`) | done — per-session prompt section + `telegram-rich-text` skill |
+| Telegram agent context (`src/telegram-prompt.ts`) | done — per-session prompt section + `telegram-rich-text` and `telegram-widgets` runtime skills |
 | Bindings (`src/bindings.ts`) | done — atomic JSON, v2 schema |
 | Control plane, groups, topics, streaming | done |
 | Sync: workspace ⇄ group, session ⇄ topic, topic close ⇄ session archive | done (`/sync` deletes topics for archives made in the web UI) |
@@ -187,7 +191,7 @@ install without the setup.
 The connector is published to npm as an exact version:
 
 ```sh
-dsh plugin --profile web add dsh-telegram-connector@0.26.1
+dsh plugin --profile web add dsh-telegram-connector@0.27.0
 ```
 
 The registry tarball already contains the built `lib/`, so there is no
@@ -218,7 +222,7 @@ cat >> "$DSH_HOME/profiles/web/pnpm-workspace.yaml" <<'YAML'
 allowBuilds:
   dsh-telegram-connector@https://github.com/vladtsvirko/dsh-telegram-connector.git: true
 YAML
-dsh plugin --profile web add github:vladtsvirko/dsh-telegram-connector#v0.26.1
+dsh plugin --profile web add github:vladtsvirko/dsh-telegram-connector#v0.27.0
 ```
 
 That path runs the package's `prepare` build; pnpm ≥ 10 refuses it until the

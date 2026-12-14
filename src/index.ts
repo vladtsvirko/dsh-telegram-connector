@@ -29,7 +29,7 @@ import { TelegramClient, TelegramApiError, isRichRejected, type TgCallbackQuery,
 import { splitForHtml, splitMessage, toPlainText, toRichMarkdown, toTelegramHtml } from './render.js'
 import { PANEL_MAX_WORKSPACES, panelCaption, panelComponents, panelDevtools, panelError, panelOk, panelPlugins, panelSpaces, panelStatus, panelWeb, renderPanelHtml, workspaceLink, type PanelDevtools, type PanelPlugin, type PanelState, type PanelTrial } from './panel.js'
 import { renderCard, renderRichCard, type CardLine, type CardView } from './cards.js'
-import { installTelegramPrompt, registerTelegramSkill } from './telegram-prompt.js'
+import { installTelegramPrompt, registerTelegramSkills } from './telegram-prompt.js'
 import {
   attachmentPlaceholder,
   formatBytes,
@@ -562,10 +562,10 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
     process.stderr.write(`[dsh-telegram-connector] ${line}\n`)
   }
 
-  // One global runtime skill; the per-agent prompt section is installed in
+  // Global runtime skills; the per-agent prompt section is installed in
   // ensureAgent's setup callback.
-  if (!registerTelegramSkill(ctx)) {
-    stderr('telegram rich-text skill: not registered (skills service unavailable or skill file missing)')
+  if (!registerTelegramSkills(ctx)) {
+    stderr('telegram skills: not registered (skills service unavailable or skill file missing)')
   }
 
   // Serialize bindings writes: saves are snapshots taken when the write runs,
