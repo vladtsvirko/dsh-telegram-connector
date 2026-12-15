@@ -53,6 +53,7 @@ export interface HelpEntry {
 export interface HomeAlerts {
   updates?: number
   pluginErrors?: number
+  bundles?: number
   trial?: boolean
   updater?: string
 }
@@ -72,28 +73,41 @@ export function controlHome(
   alerts: HomeAlerts,
 ): CardView {
   const notes: string[] = []
-  if (alerts.trial === true) notes.push('trial open — commit or roll back')
-  if ((alerts.updates ?? 0) > 0) notes.push(`${String(alerts.updates)} update${alerts.updates === 1 ? '' : 's'} available ↑`)
-  if ((alerts.pluginErrors ?? 0) > 0) notes.push(`${String(alerts.pluginErrors)} plugin${alerts.pluginErrors === 1 ? '' : 's'} need attention ⚠`)
-  if (alerts.updater !== undefined) notes.push(`updates: ${alerts.updater}`)
+  if (alerts.trial === true) notes.push('⚠ Trial open — commit or roll back')
+  if ((alerts.updates ?? 0) > 0) notes.push(`↑ ${String(alerts.updates)} update${alerts.updates === 1 ? '' : 's'} available`)
+  if ((alerts.pluginErrors ?? 0) > 0) notes.push(`⚠ ${String(alerts.pluginErrors)} plugin${alerts.pluginErrors === 1 ? '' : 's'} need attention`)
+  if (alerts.updater !== undefined) notes.push(`Updates: ${alerts.updater}`)
+  const updateMeta = (alerts.updates ?? 0) > 0
+    ? `${String(alerts.updates)} available`
+    : 'up to date'
+  const pluginMeta = (alerts.pluginErrors ?? 0) > 0
+    ? `${String(alerts.pluginErrors)} need attention`
+    : alerts.bundles === undefined
+      ? 'bundles & tools'
+      : `${String(alerts.bundles)} installed`
+  const state = alerts.trial === true || (alerts.pluginErrors ?? 0) > 0
+    ? '⚠ Needs attention'
+    : (alerts.updates ?? 0) > 0
+      ? '↑ Update available'
+      : '✓ All systems normal'
   return {
     screen: 'home',
-    title: 'Control',
+    title: 'Control center',
     version,
     hero: {
-      big: `${String(counts.workspaces)} workspace${counts.workspaces === 1 ? '' : 's'} · ${String(counts.sessions)} session${counts.sessions === 1 ? '' : 's'}`,
-      meta: `${String(counts.live)} live · polling ${counts.polling ? 'running' : 'stopped'} · up ${counts.uptime}`,
+      big: state,
+      meta: `${String(counts.workspaces)} workspace${counts.workspaces === 1 ? '' : 's'} · ${String(counts.sessions)} session${counts.sessions === 1 ? '' : 's'} · ${String(counts.live)} live · polling ${counts.polling ? 'running' : 'stopped'} · up ${counts.uptime}`,
     },
     ...(notes.length === 0 ? {} : { note: notes.join('\n') }),
     tiles: [
-      { title: 'Sessions', meta: 'workspaces & topics', go: 'sessions' },
-      { title: 'Plugins', meta: 'bundles & updates', go: 'plugins' },
-      { title: 'Updates', meta: 'connector, penpot, setup', go: 'updates' },
-      { title: 'Components', meta: 'optional stack', go: 'components' },
-      { title: 'System', meta: 'health & restart', go: 'system' },
-      { title: 'Settings', meta: 'time, reactions, firewall', go: 'settings' },
-      { title: 'Help', meta: 'command manual', go: 'help' },
-      { title: 'Web UI', meta: 'open or send link', go: 'web' },
+      { icon: '🗂', title: 'Workspaces', meta: `${String(counts.workspaces)} workspace${counts.workspaces === 1 ? '' : 's'} · ${String(counts.sessions)} session${counts.sessions === 1 ? '' : 's'}`, go: 'sessions' },
+      { icon: '⬆️', title: 'Updates', meta: updateMeta, go: 'updates' },
+      { icon: '🩺', title: 'System', meta: 'health & restart', go: 'system' },
+      { icon: '🔌', title: 'Plugins', meta: pluginMeta, go: 'plugins' },
+      { icon: '🧩', title: 'Components', meta: 'optional services', go: 'components' },
+      { icon: '⚙️', title: 'Settings', meta: 'time, reactions, firewall', go: 'settings' },
+      { icon: '🌐', title: 'Web UI', meta: 'open browser console', go: 'web' },
+      { icon: '❓', title: 'Help', meta: 'commands & guides', go: 'help' },
     ],
     caption: `control · ${String(counts.workspaces)} workspaces · ${String(counts.live)} live`,
   }

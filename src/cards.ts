@@ -27,6 +27,8 @@ export type CardScreen = string
 export interface CardTile {
   title: string
   meta?: string
+  /** A short, familiar label icon; text still carries the meaning. */
+  icon?: string
   go?: string
   act?: string
 }
@@ -88,7 +90,10 @@ body{margin:0;padding:10px 12px 0;font:16px/1.35 system-ui,-apple-system,sans-se
 .hero span{font-size:13px;color:var(--tg-theme-hint-color)}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .tile{min-height:66px;text-align:left;border:0;border-radius:12px;padding:10px;background:var(--tg-theme-secondary-bg-color);color:var(--tg-theme-text-color);font:inherit}
-.tile b{display:block;font-size:15px}
+.tile:active{background:var(--tg-theme-section-bg-color)}
+.tile .top{display:flex;align-items:center;gap:6px;min-width:0}
+.tile .ico{font-size:17px;line-height:1;flex:none}
+.tile b{display:block;font-size:15px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tile span{font-size:12px;color:var(--tg-theme-hint-color)}
 .lines{display:flex;flex-direction:column;gap:4px;margin-top:8px}
 .line{display:flex;justify-content:space-between;gap:10px;padding:6px 2px;border-bottom:1px solid var(--tg-theme-section-separator-color)}
@@ -107,13 +112,14 @@ body{margin:0;padding:10px 12px 0;font:16px/1.35 system-ui,-apple-system,sans-se
 .action{flex:1;min-height:44px;border:0;border-radius:10px;background:var(--tg-theme-secondary-bg-color);color:var(--tg-theme-text-color);font:inherit;font-size:15px;text-align:center;text-decoration:none;box-sizing:border-box;padding:12px 8px}
 .action.pri{background:var(--tg-theme-button-color);color:var(--tg-theme-button-text-color);font-weight:600}
 .action.bad{color:var(--tg-theme-destructive-text-color);font-weight:600}
-.note{font-size:12px;color:var(--tg-theme-hint-color);margin:8px 2px}
+.note{font-size:12px;color:var(--tg-theme-hint-color);margin:8px 2px;white-space:pre-line}
 .foot{display:flex;align-items:center;gap:8px;min-height:40px;margin:10px 0 8px;font-size:12px;color:var(--tg-theme-hint-color)}
 .mini{border:0;border-radius:8px;padding:8px 12px;background:var(--tg-theme-button-color);color:var(--tg-theme-button-text-color);font:inherit;font-size:13px}`
 
 function tile(item: CardTile): string {
   const handler = item.go === undefined ? `act(${arg(item.act ?? '')})` : `go(${arg(item.go)})`
-  return `<button class="tile" onclick='${handler}'><b>${escapeHtml(item.title)}</b>${item.meta === undefined ? '' : `<span>${escapeHtml(item.meta)}</span>`}</button>`
+  const icon = item.icon === undefined ? '' : `<span class="ico" aria-hidden="true">${escapeHtml(item.icon)}</span>`
+  return `<button class="tile" onclick='${handler}'><span class="top">${icon}<b>${escapeHtml(item.title)}</b></span>${item.meta === undefined ? '' : `<span>${escapeHtml(item.meta)}</span>`}</button>`
 }
 
 function row(item: CardRow): string {
@@ -288,7 +294,12 @@ export function renderRichCard(view: CardView): RichCard {
     html.push(`<ul>${items}</ul>`)
   }
   if (view.chips !== undefined) html.push(`<p><b>${escapeHtml(view.chips.label)}</b></p>`)
-  if (view.note !== undefined) html.push(`<p><i>${escapeHtml(view.note)}</i></p>`)
+  if (view.note !== undefined) {
+    for (const line of view.note.split('\n')) {
+      if (line.trim().length === 0) continue
+      html.push(`<p><i>${escapeHtml(line)}</i></p>`)
+    }
+  }
 
   const rows: TgInlineButton[][] = []
   const push = (text: string, value?: string, url?: string): void => {
@@ -304,15 +315,14 @@ export function renderRichCard(view: CardView): RichCard {
   if (view.back !== undefined) push('‹ Back', `n:${view.back}`)
   else if (view.screen !== 'home') push('⌂ Home', 'n:home')
 
-  const tiles = view.tiles ?? []
-  for (let index = 0; index < tiles.length; index += 2) {
-    const row: TgInlineButton[] = []
-    for (const tile of tiles.slice(index, index + 2)) {
-      const value = tile.go !== undefined ? `n:${tile.go}` : tile.act === undefined ? undefined : `a:${tile.act}`
-      const data = value === undefined ? undefined : callbackData(value)
-      if (data !== undefined) row.push({ text: buttonText(tile.title), callback_data: data })
-    }
-    if (row.length > 0) rows.push(row)
+  // Hub tiles are a list, not a two-column grid: full-width rows read as one
+  // coherent set and keep every label easy to scan on a phone.
+  for (const tile of view.tiles ?? []) {
+    const value = tile.go !== undefined ? `n:${tile.go}` : tile.act === undefined ? undefined : `a:${tile.act}`
+    const data = value === undefined ? undefined : callbackData(value)
+    if (data === undefined) continue
+    const label = [tile.icon, tile.title].filter((part): part is string => part !== undefined && part.length > 0).join(' ')
+    rows.push([{ text: buttonText(tile.meta === undefined ? label : `${label} · ${tile.meta}`), callback_data: data }])
   }
 
   for (const row of view.rows ?? []) {

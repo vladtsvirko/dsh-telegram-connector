@@ -55,7 +55,7 @@ describe('the live panel', () => {
     )
     const html = String((call.params.rich_message as { html?: string }).html)
     expect(html).toContain('Control')
-    expect(JSON.stringify(call.params.reply_markup)).toContain('Sessions')
+    expect(JSON.stringify(call.params.reply_markup)).toContain('Workspaces')
     expect(html).not.toContain('data-tab')
   }, 20_000)
 

@@ -4997,6 +4997,7 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
         + updateSnapshot.plugins.length
       if (count > 0) alerts.updates = count
     }
+    if (pluginCache !== undefined) alerts.bundles = pluginCache.length
     return controlHome(
       connectorVersion(),
       {
@@ -5041,11 +5042,11 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
       lines,
       rows: [{ title: 'Mobile toolchains', meta: devtoolsSummary(devtools), go: 'devtools' }],
       actions: [
+        { label: 'Updates', act: 'system:updates' },
+        { label: 'Take control chat', act: 'system:takechat' },
+        ...(bindings.update === undefined ? [] : [{ label: 'Cancel update', act: 'system:cancel' }]),
         { label: 'Restart', act: 'restart', tone: 'bad' },
         { label: 'Restart now', act: 'system:restartnow', tone: 'bad' },
-        { label: 'Updates', act: 'system:updates' },
-        ...(bindings.update === undefined ? [] : [{ label: 'Cancel update', act: 'system:cancel' }]),
-        { label: 'Take control chat', act: 'system:takechat' },
       ],
       caption: `control · system · ${connectorVersion()}`,
     }
@@ -5064,7 +5065,7 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
     })
     return {
       screen: 'sessions',
-      title: 'Sessions',
+      title: 'Workspaces',
       version: connectorVersion(),
       back: 'home',
       rows,

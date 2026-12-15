@@ -111,6 +111,20 @@ describe('the rich-message fallback', () => {
     }
   })
 
+  it('renders hub tiles as one labelled row each, with icon and summary', () => {
+    const rich = renderRichCard(view({
+      tiles: [
+        { icon: '🗂', title: 'Workspaces', meta: '2 workspaces · 5 sessions', go: 'sessions' },
+        { icon: '⬆️', title: 'Updates', meta: '1 available', go: 'updates' },
+      ],
+    }))
+    const rows = rich.keyboard.inline_keyboard
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toHaveLength(1)
+    expect(rows[0]?.[0]?.text).toBe('🗂 Workspaces · 2 workspaces · 5 sessions')
+    expect(rows[1]?.[0]?.text).toBe('⬆️ Updates · 1 available')
+  })
+
   it('escapes rich HTML and keeps long callback data out', () => {
     const rich = renderRichCard(view({
       title: '</b><script>x',

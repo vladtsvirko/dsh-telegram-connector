@@ -73,9 +73,14 @@ describe('the rich card app', () => {
     )
     const html = htmlOf(home)
     expect(html).toContain('Control')
-    for (const label of ['Sessions', 'Plugins', 'Updates', 'Components', 'System', 'Settings', 'Help', 'Web UI']) {
+    expect(html).toContain('All systems normal')
+    for (const label of ['Workspaces', 'Plugins', 'Updates', 'Components', 'System', 'Settings', 'Help', 'Web UI']) {
       expect(markupOf(home)).toContain(label)
     }
+    const buttons = JSON.parse(markupOf(home)).inline_keyboard as Array<Array<{ text: string }>>
+    expect(buttons).toHaveLength(8)
+    expect(buttons.every((row) => row.length === 1)).toBe(true)
+    expect(buttons[0]?.[0]?.text).toContain('🗂 Workspaces · 1 workspace · 1 session')
     expect(html).not.toContain('More')
   }, 20_000)
 

@@ -1,3 +1,24 @@
+## 0.28.0
+
+- **Private-chat Home, redesigned around status and scanning.** The root card
+  now leads with a plain-language health summary (`✓ All systems normal`,
+  update available, or needs attention), followed by the workspace/session/live
+  counts. The eight destinations are full-width menu rows with familiar symbols
+  and short summaries, not a dense two-column grid; every row remains a native
+  Telegram button with a 44 px target.
+- **Clearer names and hierarchy.** `Sessions` is now `Workspaces` (the screen
+  has always listed workspaces; sessions remain in the subtitle), and the
+  System card puts recovery and restart actions after read-only and preference
+  actions.
+- **HIG-informed choices.** One prominent status block, one-row destinations,
+  short verb/noun labels, a single Home/Back path, destructive actions isolated
+  behind confirmation, and the existing theme-token styling. The widget card
+  renderer gets matching icons and a pressed state for the day Telegram allows
+  widgets again; the live menu remains rich-card based because `sendWidget` is
+  still refused in production.
+- Regression tests assert the new Home labels, status copy, one-row keyboard and
+  icon rendering.
+
 ## 0.27.0
 
 - **Telegram widget authoring skill.** Telegram's official LLM prompt for

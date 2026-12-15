@@ -108,12 +108,15 @@ versions are in [`COMPATIBILITY.md`](COMPATIBILITY.md).
   is a separate bundle, so it is never unloaded by the connector update it is
   running.
 - **Control app.** `/start` (and `/menu`) opens a Home card with live counters
-  and eight destinations: Sessions, Plugins, Updates, Components, System,
-  Settings, Help and Web UI. Screens are edited in place, destructive actions
-  have confirmation cards, and text-entry actions open a one-line chat prompt. While Telegram has
-  HTML widgets disabled (since 2026-11-13), the same screens are sent as rich
-  messages with inline buttons and edited in place; the widget cards return
-  automatically when Telegram allows them again. Sessions browses
+  and eight destinations: Workspaces, Plugins, Updates, Components, System,
+  Settings, Help and Web UI. The menu is a status-first, one-row list with
+  familiar icons and short summaries; oversized headings, emoji blocks and
+  dense grid chrome are avoided. Screens are edited in place, destructive actions
+  have confirmation cards, and text-entry actions open a one-line chat prompt.
+  While Telegram has HTML widgets disabled (since 2026-11-13), the same screens
+  are sent as rich messages with inline buttons and edited in place. The HTML
+  widget document remains for the legacy `/panel` and the card renderer, but
+  the main card app does not depend on widgets returning. Workspaces browses
   workspaces and topics, opens a topic directly, and edits a session's model
   from the runtime's catalog; System shows the probes, restarts behind an
   inline confirmation, and opens Mobile toolchains (iOS/Android state,
@@ -191,7 +194,7 @@ install without the setup.
 The connector is published to npm as an exact version:
 
 ```sh
-dsh plugin --profile web add dsh-telegram-connector@0.27.0
+dsh plugin --profile web add dsh-telegram-connector@0.28.0
 ```
 
 The registry tarball already contains the built `lib/`, so there is no
@@ -222,7 +225,7 @@ cat >> "$DSH_HOME/profiles/web/pnpm-workspace.yaml" <<'YAML'
 allowBuilds:
   dsh-telegram-connector@https://github.com/vladtsvirko/dsh-telegram-connector.git: true
 YAML
-dsh plugin --profile web add github:vladtsvirko/dsh-telegram-connector#v0.27.0
+dsh plugin --profile web add github:vladtsvirko/dsh-telegram-connector#v0.28.0
 ```
 
 That path runs the package's `prepare` build; pnpm ≥ 10 refuses it until the
