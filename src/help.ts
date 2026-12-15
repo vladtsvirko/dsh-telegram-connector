@@ -160,7 +160,7 @@ export const COMMANDS: CommandDoc[] = [
     usage: '/plugins add <spec>',
     summary: 'inspect a package, then install it after confirmation',
     details:
-      'The spec is a registry name (`pkg`, `pkg@1.2`), `github:owner/repo`, an absolute path or a tarball URL. Nothing mutates until `/plugins confirm`. A confirmation opens a rollback trial: live under HMR, or around a restart.',
+      'The spec is a registry name (`pkg`, `pkg@1.2`), `github:owner/repo`, a Git URL (https or ssh, including a private repository), an absolute path or a tarball URL. The Plugins page plugin market can also add Git repositories as sources. Nothing mutates until `/plugins confirm`. A confirmation opens a rollback trial: live under HMR, or around a restart.',
     examples: [
       '/plugins add github:owner/repo',
       '/plugins add /data/workspace/hello-plugin',
@@ -373,8 +373,19 @@ export const COMMANDS: CommandDoc[] = [
     usage: '/web',
     summary: 'a signed link into the web UI — the same sessions from a browser',
     details:
-      'Prints a link that signs the browser in, so treat it like a password. The web UI shares the sessions: opening a topic there and sending a prompt hands that session over, and Telegram prompts are refused until it is released with `/system restart now`. Sent only in the bot chat, never in a group.',
+      'Issues a single-use browser login invitation through the DSH 0.3 remote-connection service (short lived), falling back to the launch-token link on an older runtime or an untrusted advertised URL. Treat it like a password. The web UI shares the sessions: opening a topic there and sending a prompt hands that session over, and Telegram prompts are refused until it is released with `/system restart now`. Sent only in the bot chat, never in a group.',
     examples: ['/web'],
+    surfaces: ['control'],
+    group: 'runtime',
+  },
+  {
+    path: 'pairing',
+    admin: true,
+    usage: '/pairing [allow|deny <code>]',
+    summary: 'review browser pairing requests for the web UI',
+    details:
+      'With no argument, lists pending browser pairing requests (code, source IP, time left). `/pairing allow <code>` or `/pairing deny <code>` answers one. Compare the code with the browser that is asking before approving — approval gives that browser full owner access. Admin only, bot chat only.',
+    examples: ['/pairing', '/pairing allow ABC123', '/pairing deny ABC123'],
     surfaces: ['control'],
     group: 'runtime',
   },

@@ -44,6 +44,8 @@ export interface BundleInfo {
   availability?: 'profile' | 'installation' | 'missing'
   description?: string
   source?: string
+  /** How the plugin manager can replace it: registry release or pinned Git commit. */
+  update?: 'registry' | 'git'
   installTarget?: { spec: string; version: string }
   meta?: { title?: LocalizedText; description?: LocalizedText }
   rows?: BundleRowInfo[]
@@ -219,6 +221,9 @@ export function describeBundle(bundle: BundleInfo): string {
   lines.push('', state.join(' · '))
 
   if (bundle.source !== undefined) lines.push(`source: ${code(bundle.source)}`)
+  if (bundle.update === 'git') {
+    lines.push('update: Git-source bundle — move it to another commit from the Plugins page or reinstall a newer spec.')
+  }
   if (bundle.installTarget !== undefined) {
     lines.push(`install: \`/plugin add ${oneLine(bundle.installTarget.spec).replace(/`/g, '')}\``)
   }

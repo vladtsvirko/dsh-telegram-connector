@@ -13,6 +13,7 @@ export interface PluginSummary {
   installed: boolean
   removable?: boolean
   source?: string
+  update?: 'registry' | 'git'
   description?: string
   error?: string
   rows?: string[]
@@ -140,7 +141,7 @@ export function pluginDetail(plugin: PluginSummary, webUrl?: string): CardView {
     ...(plugin.error === undefined ? [] : [{ k: 'error', v: plugin.error }]),
   ]
   const actions: CardAction[] = []
-  if (plugin.source !== undefined) actions.push({ label: 'Update', act: 'plugin:update' })
+  if (plugin.source !== undefined && plugin.update !== 'git') actions.push({ label: 'Update', act: 'plugin:update' })
   actions.push({ label: plugin.enabled ? 'Disable' : 'Enable', act: 'plugin:toggle' })
   if (plugin.removable !== false) actions.push({ label: 'Remove', act: 'plugin:remove', tone: 'bad' })
   if (webUrl !== undefined) actions.push({ label: 'Configure in Web UI', href: webUrl })
@@ -150,7 +151,9 @@ export function pluginDetail(plugin: PluginSummary, webUrl?: string): CardView {
     version: plugin.version ?? '',
     back: 'plugins',
     lines,
-    note: plugin.description,
+    note: plugin.update === 'git'
+      ? `Git-source bundle — update it from the Plugins page or install a newer commit with \`/plugins add <git-spec>\`.${plugin.description === undefined ? '' : `\n\n${plugin.description}`}`
+      : plugin.description,
     actions,
     caption: `control · plugin · ${plugin.name}`,
   }

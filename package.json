@@ -1,7 +1,7 @@
 {
   "name": "dsh-telegram-connector",
-  "version": "0.29.0",
-  "description": "Telegram control plane for DeepSeek Harness — workspaces share groups, one forum topic per session.",
+  "version": "0.30.0",
+  "description": "Telegram control plane for DeepSeek Harness \u2014 workspaces share groups, one forum topic per session.",
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
@@ -55,9 +55,9 @@
   "devDependencies": {
     "@deepseek-ai/cordis": "4.2.0",
     "@deepseek-ai/cosmokit": "^1.8.6",
-    "@deepseek-ai/dsh-agent": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-llm": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-session": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-agent": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-session": "0.3.0-rc.2",
     "@types/node": "^24.0.0",
     "typescript": "^5.9.0",
     "vitest": "^4.1.10"

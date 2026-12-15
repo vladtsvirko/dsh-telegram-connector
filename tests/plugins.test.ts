@@ -7,6 +7,7 @@ import {
   localized,
   type BundleInfo,
 } from '../src/plugins.js'
+import { pluginDetail } from '../src/control.js'
 
 const bundle = (overrides: Partial<BundleInfo> & { name: string }): BundleInfo => ({
   enabled: false,
@@ -156,5 +157,29 @@ describe('plugin rendering', () => {
     expect(incompatible).toContain('incompatible-version')
     expect(incompatible).toContain('`x@2.0.0` needs engines.dsh >=0.3.0')
     expect(incompatible).toContain('version exemption')
+  })
+})
+
+describe('DSH 0.3 Git-source bundles', () => {
+  it('marks the source in the text detail', () => {
+    const text = describeBundle(bundle({
+      name: 'x',
+      source: 'git+https://example.test/x.git#0123456789abcdef0123456789abcdef01234567',
+      update: 'git',
+    }))
+    expect(text).toContain('Git-source bundle')
+  })
+
+  it('hides the connector Update action for a pinned Git source', () => {
+    const detail = pluginDetail({
+      name: 'x',
+      enabled: true,
+      installed: true,
+      source: 'git+https://example.test/x.git#0123456789abcdef0123456789abcdef01234567',
+      update: 'git',
+      description: 'demo',
+    })
+    expect(detail.actions?.some((action) => action.label === 'Update')).toBe(false)
+    expect(detail.note).toContain('Git-source bundle')
   })
 })

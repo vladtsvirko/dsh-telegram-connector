@@ -292,6 +292,61 @@ interface SessionQueryService {
   readTitle?: (id: string) => unknown
 }
 
+/** Host-confirmed reading state for one Session (DSH 0.3 session-status plugin). */
+interface SessionReadState {
+  readonly sessionId: string
+  readonly completedTurn: number
+  readonly failed: boolean
+  readonly readTurn: number
+  readonly manualUnread: boolean
+}
+
+type SessionReadAction =
+  | { readonly type: 'unread' }
+  | { readonly type: 'read' | 'acknowledge'; readonly throughTurn: number }
+
+interface SessionStatusService {
+  mark(sessionId: string, action: SessionReadAction): Promise<void>
+  follow(signal: AbortSignal): AsyncIterable<
+    | { readonly type: 'baseline'; readonly items: readonly SessionReadState[] }
+    | { readonly type: 'changed'; readonly state: SessionReadState }
+  >
+}
+
+/** One short-lived browser login link (DSH 0.3 remote-connection plugin). */
+interface RemoteLoginTicket {
+  readonly id: string
+  readonly url: string
+  readonly lifetimeMs: number
+}
+
+interface PairingRequestView {
+  readonly id: string
+  readonly code: string
+  readonly sourceIp: string | null
+  readonly expiresInMs: number
+}
+
+interface PairingRequestsValue {
+  readonly requests: readonly PairingRequestView[]
+  readonly pollIntervalMs: number
+}
+
+/** In-process owner call into a Host Remote namespace. */
+interface RemoteGatewayService {
+  invoke(request: {
+    readonly namespace: string
+    readonly method: string
+    readonly args: Readonly<Record<string, unknown>>
+    readonly peer: unknown
+  }): Promise<unknown>
+}
+
+interface ConnectionHandleView {
+  readonly browserPeer?: unknown
+  authenticatedUrl?(base: string): string
+}
+
 /**
  * Optional host services.
  *
@@ -314,6 +369,33 @@ function controllerOf(ctx: Context): WorkspaceController | undefined {
 
 function registryOf(ctx: Context): WorkspaceRegistry | undefined {
   return serviceOf<WorkspaceRegistry>(ctx, 'workspaceRegistry')
+}
+
+function sessionStatusOf(ctx: Context): SessionStatusService | undefined {
+  return serviceOf<SessionStatusService>(ctx, 'sessionStatus')
+}
+
+/**
+ * Invoke a Host Remote method as the trusted browser/owner Peer.
+ *
+ * Some 0.3 services (notably `remoteConnection`) gate their methods on the
+ * caller's Remote principal and are therefore not callable as plain host
+ * services. The API gateway dispatches an in-process call with an explicit
+ * owner Peer, which is exactly the authority the Telegram admin has.
+ */
+async function invokeOwnerRemote<T>(
+  ctx: Context,
+  namespace: string,
+  method: string,
+  args: Readonly<Record<string, unknown>> = {},
+): Promise<T> {
+  const gateway = serviceOf<RemoteGatewayService>(ctx, 'typertGateway')
+  const connection = serviceOf<ConnectionHandleView>(ctx, 'connection')
+  const peer = connection?.browserPeer
+  if (gateway === undefined || peer === undefined) {
+    throw new Error('the Host API gateway is unavailable')
+  }
+  return await gateway.invoke({ namespace, method, args, peer }) as T
 }
 
 /**
@@ -495,6 +577,11 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
   /** Prompts injected from Telegram, so their user/message event is not mirrored back. */
   const injected = new Map<string, number>()
   let bindings: Bindings = { version: 2, workspaces: {}, sessions: {} }
+  /** Owner reading records mirrored from the optional sessionStatus stream. */
+  const readStates = new Map<string, SessionReadState>()
+  const readStateOf = (sessionId: string): SessionReadState | undefined => readStates.get(sessionId)
+  const sessionIsUnread = (state: SessionReadState | undefined): boolean =>
+    state !== undefined && (state.manualUnread || state.completedTurn > state.readTurn)
   let offset = 0
   let stopped = false
   /** True after start() finished its one-time setup. */
@@ -2044,6 +2131,36 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
     }
   }
 
+  type WebInvitation = { url: string; root: string; oneUse: boolean; lifetimeMs?: number; reason?: string }
+
+  /**
+   * A browser sign-in URL for Telegram. Prefer the DSH 0.3 remote-connection
+   * invitation (one use, short lived); fall back to the launch-token link when
+   * remote pairing is unavailable (untrusted host, older runtime, no gateway).
+   * The invitation methods are owner-gated Remote methods, so they are called
+   * through the gateway as the trusted browser Peer.
+   */
+  const webInvitation = async (): Promise<WebInvitation | undefined> => {
+    const link = webLink()
+    if (link.root.length === 0) return undefined
+    try {
+      const ticket = await invokeOwnerRemote<RemoteLoginTicket>(ctx, 'remoteConnection', 'create')
+      if (ticket.url.length > 0) {
+        return { url: ticket.url, root: link.root, oneUse: true, lifetimeMs: ticket.lifetimeMs }
+      }
+    } catch {
+      // Remote pairing may be unavailable or the runtime older; use the token link.
+    }
+    if (link.signed !== undefined) return { url: link.signed, root: link.root, oneUse: false }
+    return { url: link.root, root: link.root, oneUse: false }
+  }
+
+  const readPairingRequests = async (): Promise<PairingRequestsValue> =>
+    await invokeOwnerRemote<PairingRequestsValue>(ctx, 'remoteConnection', 'pairingRequests')
+
+  const decidePairingRequest = async (id: string, decision: 'allow' | 'deny'): Promise<string> =>
+    await invokeOwnerRemote<string>(ctx, 'remoteConnection', 'decidePairing', { id, decision })
+
   /**
    * The connector boots before the runtime finishes loading its web surface.
    * The trial card must not offer Commit until the runtime actually answers:
@@ -2082,26 +2199,79 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
   /** `/web`: the second surface, reachable from the device the user actually has. */
   /** `/web` and the panel's Web row: a signed link, sent as its own message. */
   const sendWebLink = async (chatId: number): Promise<boolean> => {
-    const link = webLink()
-    if (link.root.length === 0) {
-      await sendTo(chatId, 0, `no web UI: ${link.reason ?? 'unknown'}`)
+    const invitation = await webInvitation()
+    if (invitation === undefined) {
+      await sendTo(chatId, 0, `no web UI: ${webLink().reason ?? 'unknown'}`)
       return false
     }
-    if (link.signed === undefined) {
-      await sendTo(chatId, 0, `web UI: ${link.root}\n\nopen it from a browser that can reach this host.`)
+    if (invitation.url === invitation.root) {
+      await sendTo(chatId, 0, `web UI: ${invitation.root}\n\nopen it from a browser that can reach this host.`)
       return false
     }
+    const intro = invitation.oneUse
+      ? `single-use sign-in link — it expires in about ${String(Math.max(1, Math.round((invitation.lifetimeMs ?? 0) / 60000)))} min.`
+      : 'this link signs you in, so treat it like a password.'
     await sendTo(chatId, 0, [
-      '**web UI** — this link signs you in, so treat it like a password.',
-      link.signed,
+      `**web UI** — ${intro}`,
+      invitation.url,
       '',
       'The topics there are the same sessions as here: driving one in the browser hands the session over, and `/system restart now` returns it to Telegram.',
+      '',
+      'A browser asking to pair? Send `/pairing` to review its code.',
     ].join('\n'))
     return true
   }
 
   const showWebLink = async (message: TgMessage): Promise<void> => {
     await sendWebLink(message.chat.id)
+  }
+
+  /** List or decide DSH 0.3 browser pairing requests from the admin's Telegram chat. */
+  const handlePairingCommand = async (message: TgMessage, rest: readonly string[]): Promise<void> => {
+    if (message.chat.type !== 'private') {
+      return reply(message, 'use `/pairing` in the bot chat, never in a group.')
+    }
+    if (!isAdmin(message.from?.id)) {
+      return reply(message, 'only the admin can approve browser pairing requests.')
+    }
+    let pending: PairingRequestsValue
+    try {
+      pending = await readPairingRequests()
+    } catch (error) {
+      return reply(
+        message,
+        `cannot read browser pairing requests: ${error instanceof Error ? error.message : String(error)}\n\nRemote pairing needs the DSH 0.3 Web surface with a reachable, trusted advertised URL.`,
+      )
+    }
+    const [action, ...tail] = rest
+    if (action === 'allow' || action === 'deny') {
+      const needle = tail.join(' ').trim().toLowerCase()
+      if (needle.length === 0) return reply(message, `usage: \`/pairing ${action} <code>\``)
+      const request = pending.requests.find((candidate) =>
+        candidate.id.toLowerCase() === needle || candidate.code.toLowerCase() === needle)
+      if (request === undefined) {
+        return reply(message, `no pending browser pairing request matches \`${needle}\` — send \`/pairing\` to list them.`)
+      }
+      try {
+        const result = await decidePairingRequest(request.id, action)
+        const verdict = result === 'approved'
+          ? `approved pairing request \`${request.code}\``
+          : result === 'denied'
+            ? `denied pairing request \`${request.code}\``
+            : `pairing request \`${request.code}\` is no longer pending.`
+        return reply(message, verdict)
+      } catch (error) {
+        return reply(message, `cannot ${action} pairing request: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+    if (pending.requests.length === 0) return reply(message, 'No pending browser pairing requests.')
+    const lines = ['**browser pairing requests** — compare the code with the requesting browser before approving.', '']
+    for (const request of pending.requests) {
+      const minutes = Math.max(1, Math.round(request.expiresInMs / 60000))
+      lines.push(`· code \`${request.code}\` · from ${request.sourceIp ?? 'unknown'} · expires in ${String(minutes)} min`)
+    }
+    lines.push('', 'approve with `/pairing allow <code>` · deny with `/pairing deny <code>`')
+    return reply(message, lines.join('\n'))
   }
 
   /** Who may run profile-global commands, and how that was decided. */
@@ -3132,6 +3302,12 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
         `\`${bundle.name}\` has no recorded source — it came from the installation or a linked path. Update it from the host.`,
       )
     }
+    if (bundle.update === 'git') {
+      return reply(
+        message,
+        `\`${bundle.name}\` is installed from a pinned Git source. Move it to another commit from the Plugins page, or remove it and \`/plugins add <new-git-spec>\`. Automatic npm version lookup does not apply.`,
+      )
+    }
     const lookup = await resolveRelease(bundle.source, explicit === undefined ? {} : { explicit })
     if (lookup.release === undefined) {
       return reply(message, `**cannot update \`${bundle.name}\`** — ${lookup.problem ?? 'no release found.'}`)
@@ -3212,7 +3388,7 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
   const beginPluginInstall = async (message: TgMessage, spec: string): Promise<void> => {
     const manager = pluginManager()
     if (manager === undefined) return noPluginManager(message)
-    if (spec.length === 0) return reply(message, 'usage: `/plugins add <name|github:owner/repo|path|tarball>`')
+    if (spec.length === 0) return reply(message, 'usage: `/plugins add <name|git-url|github:owner/repo|path|tarball>`')
     void client.setTyping(message.chat.id)
     let inspection: Inspection
     try {
@@ -4860,6 +5036,7 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
     installed: bundle.installed,
     removable: bundle.removable,
     source: bundle.source,
+    update: bundle.update,
     description: localized(bundle.meta?.description) ?? bundle.description,
     error: bundle.error === undefined ? undefined : (bundle.error.diagnostic ?? bundle.error.code),
     rows: bundle.rows?.map((row) => row.entryId ?? row.moduleName),
@@ -5057,9 +5234,12 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
     const rows = entries.map(([workspaceId, workspace], index) => {
       const sessions = workspace.chatId === 0 ? [] : sessionsOfWorkspace(bindings, workspace.chatId, workspaceId)
       const live = sessions.filter(([threadId]) => runtimes.get(runtimeKey(workspace.chatId, threadId))?.agent !== undefined).length
+      const unread = sessions.filter(([, bound]) => sessionIsUnread(readStateOf(bound.sessionId))).length
       return {
         title: workspace.title,
-        meta: workspace.chatId === 0 ? 'no group' : `${String(sessions.length)} sessions · ${String(live)} live`,
+        meta: workspace.chatId === 0
+          ? 'no group'
+          : `${String(sessions.length)} sessions · ${String(live)} live${unread > 0 ? ` · ${String(unread)} unread` : ''}`,
         go: `workspace:${String(index)}`,
       }
     })
@@ -5083,9 +5263,10 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
       .map(([threadId, bound], index) => {
         const runtime = runtimes.get(runtimeKey(workspace.chatId, threadId))
         const live = runtime?.agent !== undefined
+        const unread = sessionIsUnread(readStateOf(bound.sessionId))
         return {
           title: bound.title ?? `topic ${String(threadId)}`,
-          meta: `${live ? 'live' : 'idle'} · ${modelRouteOf(bound, runtime)}`,
+          meta: `${live ? 'live' : 'idle'}${unread ? ' · unread' : ''} · ${modelRouteOf(bound, runtime)}`,
           go: `session:${String(index)}`,
         }
       })
@@ -5101,6 +5282,7 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
         ...(link === undefined ? [] : [{ label: 'Open group', href: link }]),
         { label: 'New session', act: 'workspace:session' },
         { label: 'Link', act: 'workspace:link' },
+        { label: 'Archive all', act: 'workspace:archive', tone: 'bad' as const },
         { label: 'Remove', act: 'workspace:remove', tone: 'bad' as const },
       ],
       caption: `control · ${workspace.title}`,
@@ -5116,6 +5298,8 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
     const runtime = runtimes.get(runtimeKey(workspace.chatId, threadId))
     const live = runtime?.agent !== undefined
     const current = modelRouteOf(bound, runtime)
+    const readState = readStateOf(sessionId)
+    const unread = sessionIsUnread(readState)
     const catalog = await modelCatalog()
     const chips = catalog.slice(0, 8).map((entry) => ({
       label: entry.name.length > 0 ? entry.name : entry.model,
@@ -5133,6 +5317,7 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
         { k: 'session', v: sessionId.slice(-8) },
         { k: 'model', v: current },
         { k: 'status', v: live ? 'live' : 'idle' },
+        ...(readState === undefined ? [] : [{ k: 'read', v: unread ? 'unread' : 'read' }]),
         { k: 'topic', v: threadId === 0 ? 'General' : `#${String(threadId)}` },
       ],
       ...(chips.length === 0
@@ -5140,6 +5325,8 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
         : { chips: { label: 'model', items: chips, apply: 'model' } }),
       actions: [
         ...(topic === undefined ? [] : [{ label: 'Open topic', href: topic }]),
+        { label: 'Panel', act: 'session:panel' },
+        { label: unread ? 'Mark read' : 'Mark unread', act: unread ? 'session:read' : 'session:unread' },
         { label: 'Manage', act: 'session:manage' },
       ],
       caption: `control · ${workspace.title}`,
@@ -5476,6 +5663,71 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
     return { ...context, threadId: found[0] }
   }
 
+  /** Mark one session read/unread through the 0.3 session-status service. */
+  const markSessionReadState = async (sessionId: string, unread: boolean): Promise<{ ok: boolean; message: string }> => {
+    const service = sessionStatusOf(ctx)
+    if (service === undefined) {
+      return { ok: false, message: 'this runtime has no session read-state service (it needs the DSH 0.3 Web surface).' }
+    }
+    try {
+      await service.mark(sessionId, unread ? { type: 'unread' } : { type: 'read', throughTurn: 2_147_483_647 })
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : String(error) }
+    }
+    const current = readStates.get(sessionId)
+    if (unread) {
+      readStates.set(sessionId, {
+        sessionId,
+        completedTurn: current?.completedTurn ?? 0,
+        failed: current?.failed ?? false,
+        readTurn: current?.readTurn ?? 0,
+        manualUnread: true,
+      })
+    } else if (current !== undefined) {
+      readStates.set(sessionId, {
+        ...current,
+        manualUnread: false,
+        readTurn: Math.max(current.readTurn, current.completedTurn),
+      })
+    }
+    return { ok: true, message: unread ? 'marked unread' : 'marked read' }
+  }
+
+  /** The Telegram-side Session panel: environment and read state, with the Web panel link. */
+  const sessionPanelView = (
+    current: { workspaceId: string; sessionId: string; threadId: number },
+  ): CardView | undefined => {
+    const workspace = bindings.workspaces[current.workspaceId]
+    if (workspace === undefined || workspace.chatId === 0) return undefined
+    const found = sessionsOfWorkspace(bindings, workspace.chatId, current.workspaceId)
+      .find(([, bound]) => bound.sessionId === current.sessionId)
+    if (found === undefined) return undefined
+    const runtime = runtimes.get(runtimeKey(workspace.chatId, current.threadId))
+    const state = readStateOf(current.sessionId)
+    const link = webLink()
+    return {
+      screen: 'session:panel',
+      title: 'Session panel',
+      version: connectorVersion(),
+      back: 'session',
+      lines: [
+        { k: 'workspace', v: workspace.title },
+        ...(workspace.path.length === 0 ? [] : [{ k: 'path', v: workspace.path }]),
+        { k: 'session', v: current.sessionId.slice(-8) },
+        { k: 'topic', v: current.threadId === 0 ? 'General' : `#${String(current.threadId)}` },
+        { k: 'model', v: modelRouteOf(found[1], runtime) },
+        { k: 'status', v: runtime?.agent !== undefined ? 'live' : 'idle' },
+        ...(state === undefined ? [] : [{ k: 'read', v: sessionIsUnread(state) ? 'unread' : 'read' }]),
+      ],
+      note: 'The full Session panel in the Web UI also carries subagents, background jobs, side conversations and change requests; this card shows the environment and read state available to Telegram.',
+      actions: [
+        ...(link.signed === undefined ? [] : [{ label: 'Open Web UI', href: link.signed }]),
+        { label: 'Manage', act: 'session:manage' },
+      ],
+      caption: `control · session panel · ${workspace.title}`,
+    }
+  }
+
   const consumeCardPrompt = async (message: TgMessage, text: string): Promise<boolean> => {
     const prompt = cardPrompt
     if (prompt === undefined || prompt.chatId !== message.chat.id) return false
@@ -5635,8 +5887,8 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
 
     if (action === 'web') {
       await answer('…')
-      const link = webLink()
-      if (link.signed === undefined) {
+      const invitation = await webInvitation()
+      if (invitation === undefined || invitation.url === invitation.root) {
         await editRichView(chatId, messageId, richNotice('Web UI', 'no signed web link on this runtime — use /web', back))
         return
       }
@@ -5645,8 +5897,10 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
         title: 'Web UI',
         version: connectorVersion(),
         back,
-        note: 'this link signs you in — treat it like a password.',
-        actions: [{ label: 'Open web UI', href: link.signed }],
+        note: invitation.oneUse
+          ? 'single-use sign-in link — it expires shortly; treat it like a password.'
+          : 'this link signs you in — treat it like a password.',
+        actions: [{ label: 'Open web UI', href: invitation.url }],
         caption: 'control · web ui',
       })
       return
@@ -6133,6 +6387,31 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
       return
     }
 
+    if (action === 'session:panel') {
+      if (!isAdmin(query.from?.id)) return answer('only the admin can manage sessions')
+      const current = richSession()
+      if (current === undefined) return answer('stale card — open Sessions again')
+      const view = sessionPanelView(current)
+      if (view === undefined) return answer('stale card — open Sessions again')
+      await answer('…')
+      await editRichView(chatId, messageId, view)
+      return
+    }
+
+    if (action === 'session:read' || action === 'session:unread') {
+      if (!isAdmin(query.from?.id)) return answer('only the admin can change the read state')
+      const current = richSession()
+      if (current === undefined) return answer('stale card — open Sessions again')
+      await answer('…')
+      const result = await markSessionReadState(current.sessionId, action === 'session:unread')
+      if (!result.ok) {
+        await editRichView(chatId, messageId, richNotice('Session read state', result.message, 'session'))
+        return
+      }
+      await editRichCard(chatId, messageId, `session:${current.workspaceId}:${current.sessionId}`)
+      return
+    }
+
     if (action === 'session:manage' || action === 'session:rename' || action === 'session:close' || action === 'session:close!') {
       if (!isAdmin(query.from?.id)) return answer('only the admin can manage sessions')
       const current = richSession()
@@ -6191,13 +6470,71 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
       return
     }
 
-    if (action === 'workspace:link' || action === 'workspace:remove' || action === 'workspace:remove!') {
+    if (action === 'workspace:link' || action === 'workspace:remove' || action === 'workspace:remove!' || action === 'workspace:archive' || action === 'workspace:archive!') {
       if (!isAdmin(query.from?.id)) return answer('only the admin can change workspaces')
       const workspaceId = screen?.startsWith('workspace:') ? screen.slice('workspace:'.length) : undefined
       const workspace = workspaceId === undefined ? undefined : bindings.workspaces[workspaceId]
-      if (workspace === undefined) return answer('stale card — open Sessions again')
+      if (workspaceId === undefined || workspace === undefined) return answer('stale card — open Sessions again')
       if (action === 'workspace:link') {
         await runDelegatedCommand(message, query, `/workspace link ${workspace.title}`, 'Workspaces', `workspace:${workspaceId}`)
+        return
+      }
+      if (action === 'workspace:archive') {
+        await answer('…')
+        const sessions = sortedSessions(workspaceId)
+        await editRichView(chatId, messageId, {
+          screen: 'workspace:archive',
+          title: 'Archive all sessions?',
+          version: '',
+          back: `workspace:${workspaceId}`,
+          note: `All sessions in ${workspace.title} are archived and their topics close. Reopen from a topic or the group.`,
+          actions: [
+            { label: `Archive ${String(sessions.length)} sessions`, act: 'workspace:archive!', tone: 'bad' },
+            { label: 'Cancel', act: 'back' },
+          ],
+          caption: 'control · workspaces',
+        })
+        return
+      }
+      if (action === 'workspace:archive!') {
+        await answer('archiving…')
+        const registry = registryOf(ctx)
+        if (registry === undefined) {
+          await editRichView(chatId, messageId, richNotice('Archive all', 'this runtime has no workspace registry — nothing was archived.', `workspace:${workspaceId}`))
+          return
+        }
+        const boundSessions = sortedSessions(workspaceId)
+        const unbound = (registry.get(workspaceId)?.sessionIds ?? [])
+          .filter((id) => !boundSessions.some(([, bound]) => bound.sessionId === id))
+        let archived = 0
+        let failed = 0
+        for (const [threadId, bound] of boundSessions) {
+          try {
+            await registry.archiveSession(bound.sessionId, { stopActivity: true })
+            await closeTopic(workspace.chatId, threadId)
+            clearStagedForTopic(workspace.chatId, threadId)
+            archived += 1
+          } catch {
+            failed += 1
+          }
+        }
+        for (const sessionId of unbound) {
+          try {
+            await registry.archiveSession(sessionId, { stopActivity: true })
+            archived += 1
+          } catch {
+            failed += 1
+          }
+        }
+        if (failed > 0) {
+          await editRichView(chatId, messageId, richNotice(
+            'Archive all',
+            `archived ${String(archived)} session${archived === 1 ? '' : 's'} · ${String(failed)} failed`,
+            `workspace:${workspaceId}`,
+          ))
+        } else {
+          await editRichCard(chatId, messageId, `workspace:${workspaceId}`)
+        }
         return
       }
       if (action === 'workspace:remove') {
@@ -6635,6 +6972,7 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
     }
 
     if (command === '/web') return showWebLink(message)
+    if (command === '/pairing') return handlePairingCommand(message, rest)
     if (command === '/workspaces') {
       await discoverRegistryWorkspaces()
       const entries = Object.entries(bindings.workspaces)
@@ -9503,6 +9841,17 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
     return { chatId: found.chatId, threadId: found.threadId, workspace, bound: found.bound }
   }
 
+  /** Announce a DSH 0.3 auto-resumed Session in its bound topic. */
+  const announceAutoResume = (sessionId: string): void => {
+    const target = mirrorTarget(sessionId)
+    if (target === undefined) return
+    void sendTo(
+      target.chatId,
+      target.threadId,
+      '↻ **Resumed automatically** after a Host restart — the turn below continues the interrupted work.',
+    ).catch(() => undefined)
+  }
+
   /**
    * Mirror a conversation driven elsewhere into its topic.
    *
@@ -9660,6 +10009,13 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
    * watching the process in the web UI.
    */
   ctx.on('session/event', (session, event: SessionEvent) => {
+    if ((event as { type: string }).type === 'user/message') {
+      const source = (event.data as { source?: { kind?: string } }).source
+      if (source?.kind === 'session-auto-resume') {
+        const resumedId = String((session as { id?: unknown }).id ?? '')
+        if (resumedId.length > 0) announceAutoResume(resumedId)
+      }
+    }
     const owner = [...runtimes.values()].find((candidate) => candidate.agent?.session === session)
     if (owner !== undefined && owner.foreign !== true) {
       const sessionId = String((session as { id?: unknown }).id ?? '')
@@ -9916,6 +10272,56 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
     }
     if (touched('allowedUserIds')) stderr(`allowed users updated (${String(allowedUserIds().length)})`)
     if (touched('adminUserId')) stderr(`admin updated (${adminUserId() === undefined ? 'first allowed user' : String(adminUserId())})`)
+  })
+
+  ctx.effect(() => {
+    // Owner reading records (DSH 0.3 ui-session-status). The service is
+    // optional: an older runtime or a profile without the Web surface simply
+    // leaves the map empty, and the card falls back to an unknown read state.
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const wait = (ms: number): Promise<void> => new Promise((resolve) => {
+      const wake = (): void => {
+        clearTimeout(timer)
+        controller.signal.removeEventListener('abort', wake)
+        resolve()
+      }
+      if (controller.signal.aborted) {
+        resolve()
+        return
+      }
+      timer = setTimeout(wake, ms)
+      controller.signal.addEventListener('abort', wake, { once: true })
+    })
+    const follow = async (): Promise<void> => {
+      while (!controller.signal.aborted) {
+        const service = sessionStatusOf(ctx)
+        if (service === undefined) {
+          await wait(5000)
+          continue
+        }
+        try {
+          for await (const frame of service.follow(controller.signal)) {
+            if (frame.type === 'baseline') {
+              readStates.clear()
+              for (const state of frame.items) readStates.set(state.sessionId, state)
+            } else {
+              readStates.set(frame.state.sessionId, frame.state)
+            }
+          }
+        } catch (error) {
+          if (!controller.signal.aborted) {
+            stderr(`session read-state stream ended: ${error instanceof Error ? error.message : String(error)}`)
+          }
+        }
+        await wait(5000)
+      }
+    }
+    void follow()
+    return () => {
+      controller.abort()
+      if (timer !== undefined) clearTimeout(timer)
+    }
   })
 
   ctx.effect(() => {

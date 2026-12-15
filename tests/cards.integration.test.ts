@@ -322,3 +322,157 @@ describe('the rich card app', () => {
     )
   }, 20_000)
 })
+
+describe('DSH 0.3 session features', () => {
+  it('shows unread state and marks a session read or unread', async () => {
+    const marks: Array<{ id: string; action: unknown }> = []
+    const sessionStatus = {
+      mark: async (id: string, action: unknown) => { marks.push({ id, action }) },
+      follow: (signal: AbortSignal) => (async function* () {
+        yield {
+          type: 'baseline',
+          items: [{ sessionId: SESSION_ID, completedTurn: 2, failed: false, readTurn: 1, manualUnread: false }],
+        }
+        await new Promise<void>((resolve) => {
+          if (signal.aborted) resolve()
+          else signal.addEventListener('abort', () => resolve(), { once: true })
+        })
+      })(),
+    }
+    const harness = await boot({ adminUserId: USER_ID, allowedUserIds: [USER_ID] }, { services: { sessionStatus } })
+    active.push(harness)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    const messageId = await openSessionCard(harness)
+    await harness.waitFor(
+      () => harness.edited.find((call) => call.method === 'editMessageText' && htmlOf(call).includes('unread')),
+      'the unread session card',
+      6000,
+    )
+    harness.pushUpdate(rich(messageId, 'a:session:read'))
+    await harness.waitFor(() => marks.length === 1, 'the mark-read call', 6000)
+    expect(marks[0]).toEqual({ id: SESSION_ID, action: { type: 'read', throughTurn: 2_147_483_647 } })
+    await harness.waitFor(
+      () => harness.edited.some((call) => call.method === 'editMessageText' && markupOf(call).includes('Mark unread')),
+      'the read session card',
+      6000,
+    )
+    harness.pushUpdate(rich(messageId, 'a:session:unread'))
+    await harness.waitFor(() => marks.length === 2, 'the mark-unread call', 6000)
+    expect(marks[1]).toEqual({ id: SESSION_ID, action: { type: 'unread' } })
+    await harness.waitFor(
+      () => harness.edited.some((call) => call.method === 'editMessageText' && markupOf(call).includes('Mark read')),
+      'the unread session card again',
+      6000,
+    )
+  }, 20_000)
+
+  it('opens the Telegram session panel', async () => {
+    const harness = await boot({ adminUserId: USER_ID, allowedUserIds: [USER_ID] })
+    active.push(harness)
+    const messageId = await openSessionCard(harness)
+    harness.pushUpdate(rich(messageId, 'a:session:panel'))
+    await harness.waitFor(
+      () => harness.edited.find((call) => call.method === 'editMessageText' && htmlOf(call).includes('Session panel')),
+      'the session panel card',
+      6000,
+    )
+  }, 20_000)
+
+  it('announces an auto-resumed session in its topic', async () => {
+    const harness = await boot({ adminUserId: USER_ID, allowedUserIds: [USER_ID] })
+    active.push(harness)
+    harness.emitSessionEvent(
+      { id: SESSION_ID },
+      { type: 'user/message', data: { source: { kind: 'session-auto-resume' } } },
+    )
+    await harness.waitFor(
+      () => harness.calls.find((call) => call.method === 'sendMessage' && String(call.params.text ?? '').includes('Resumed automatically')),
+      'the auto-resume notice',
+      6000,
+    )
+  }, 20_000)
+
+  it('archives all sessions from the workspace card', async () => {
+    const harness = await boot({ adminUserId: USER_ID, allowedUserIds: [USER_ID] })
+    active.push(harness)
+    harness.pushUpdate(privateUpdate(harness, '/start'))
+    const home = await harness.waitFor(() => harness.calls.find((call) => call.method === 'sendRichMessage'), 'the home card', 6000)
+    const messageId = home.messageId as number
+    harness.pushUpdate(rich(messageId, 'n:workspace:0'))
+    await harness.waitFor(
+      () => harness.edited.find((call) => call.method === 'editMessageText' && htmlOf(call).includes('Test Workspace')),
+      'the workspace card',
+      6000,
+    )
+    harness.pushUpdate(rich(messageId, 'a:workspace:archive'))
+    await harness.waitFor(
+      () => harness.edited.find((call) => call.method === 'editMessageText' && htmlOf(call).includes('Archive all sessions?')),
+      'the archive confirmation',
+      6000,
+    )
+    harness.pushUpdate(rich(messageId, 'a:workspace:archive!'))
+    await harness.waitFor(() => harness.registry.archivedSessionIds.includes(SESSION_ID), 'the archive call', 6000)
+    expect(harness.registry.archivedSessionIds).toContain(SESSION_ID)
+  }, 20_000)
+
+  it('issues a single-use web login link and approves pairing requests', async () => {
+    const remote: Array<{ namespace: string; method: string; args: Record<string, unknown>; peer: unknown }> = []
+    const services = {
+      webApp: { getAdvertisedUrl: () => 'https://dsh.example.test/' },
+      connection: {
+        authenticatedUrl: (base: string) => `${base}?token=tok`,
+        browserPeer: { id: 'owner-peer' },
+      },
+      typertGateway: {
+        invoke: async (request: { namespace: string; method: string; args: Record<string, unknown>; peer: unknown }) => {
+          remote.push(request)
+          if (request.namespace !== 'remoteConnection') throw new Error(`unexpected namespace ${request.namespace}`)
+          if (request.method === 'create') {
+            return { id: 'login-1', url: 'https://dsh.example.test/login?token=one#cred', lifetimeMs: 120000 }
+          }
+          if (request.method === 'pairingRequests') {
+            return {
+              requests: [{ id: 'pair-1', code: 'ABC123', sourceIp: '192.0.2.5', expiresInMs: 300000 }],
+              pollIntervalMs: 1000,
+            }
+          }
+          if (request.method === 'decidePairing') {
+            return request.args.decision === 'allow' ? 'approved' : 'denied'
+          }
+          throw new Error(`unexpected method ${request.method}`)
+        },
+      },
+    }
+    const harness = await boot({ adminUserId: USER_ID, allowedUserIds: [USER_ID] }, { services })
+    active.push(harness)
+    harness.pushUpdate(privateUpdate(harness, '/web'))
+    const web = await harness.waitFor(
+      () => harness.calls.find((call) => call.method === 'sendMessage'
+        && String(call.params.text ?? '').includes('https://dsh.example.test/login?token=one#cred')),
+      'the web login link',
+      6000,
+    )
+    expect(String(web.params.text)).toContain('single-use')
+    expect(remote.find((call) => call.method === 'create')).toMatchObject({
+      namespace: 'remoteConnection', method: 'create', args: {}, peer: { id: 'owner-peer' },
+    })
+    harness.pushUpdate(privateUpdate(harness, '/pairing'))
+    const list = await harness.waitFor(
+      () => harness.calls.find((call) => call.method === 'sendMessage' && String(call.params.text ?? '').includes('ABC123')),
+      'the pairing list',
+      6000,
+    )
+    expect(String(list.params.text)).toContain('192.0.2.5')
+    harness.pushUpdate(privateUpdate(harness, '/pairing allow ABC123'))
+    const approved = await harness.waitFor(
+      () => harness.calls.find((call) => call.method === 'sendMessage'
+        && String(call.params.text ?? '').includes('approved pairing request')),
+      'the pairing approval',
+      6000,
+    )
+    expect(String(approved.params.text)).toContain('ABC123')
+    expect(remote.find((call) => call.method === 'decidePairing')).toMatchObject({
+      namespace: 'remoteConnection', method: 'decidePairing', args: { id: 'pair-1', decision: 'allow' },
+    })
+  }, 20_000)
+})

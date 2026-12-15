@@ -196,7 +196,7 @@ install without the setup.
 The connector is published to npm as an exact version:
 
 ```sh
-dsh plugin --profile web add dsh-telegram-connector@0.29.0
+dsh plugin --profile web add dsh-telegram-connector@0.30.0
 ```
 
 The registry tarball already contains the built `lib/`, so there is no
@@ -227,7 +227,7 @@ cat >> "$DSH_HOME/profiles/web/pnpm-workspace.yaml" <<'YAML'
 allowBuilds:
   dsh-telegram-connector@https://github.com/vladtsvirko/dsh-telegram-connector.git: true
 YAML
-dsh plugin --profile web add github:vladtsvirko/dsh-telegram-connector#v0.29.0
+dsh plugin --profile web add github:vladtsvirko/dsh-telegram-connector#v0.30.0
 ```
 
 That path runs the package's `prepare` build; pnpm ≥ 10 refuses it until the
