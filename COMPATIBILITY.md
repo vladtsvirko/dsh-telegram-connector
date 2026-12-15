@@ -6,6 +6,7 @@ every release.
 
 | Connector | DSH | Status | Notes |
 |---|---|---|---|
+| 0.29.0 | `0.3.0-rc.1` | needs UAT | `/start` tries the HTML widget Home first and falls back to rich cards; only `/start` is advertised, with retired aliases redirecting; widget Home navigation opens rich detail screens |
 | 0.28.0 | `0.3.0-rc.1` | needs UAT | HIG-informed private-chat Home: status-first summary, one-row menu with familiar icons and short summaries, clearer Workspaces label, safer System action order; dormant widget tiles gain icons and a press state |
 | 0.27.0 | `0.3.0-rc.1` | needs UAT | packages Telegram's official LLM prompt for HTML widgets as the `telegram-widgets` runtime skill; both packaged skills register together |
 | 0.26.1 | `0.3.0-rc.1` | needs UAT | `/sync` deletes topics for archived sessions, discovers sessions missing from the workspace index by cwd, and reports failed topic creation instead of stopping silently |

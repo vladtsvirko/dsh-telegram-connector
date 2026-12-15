@@ -1781,7 +1781,7 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
     const command = {
       new: '/new',
       sync: '/sync',
-      panel: '/panel',
+      panel: '/start',
       // A group's dashboard has the workspace status; the bot chat has the
       // deployment status.
       status: card.chat.type === 'private' ? '/system status' : '/status',
@@ -1789,7 +1789,7 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
       web: '/web',
       help: '/help',
       workspaces: '/workspaces',
-      menu: '/menu',
+      menu: '/start',
       update: '/system update setup',
       plugins: '/plugins',
       components: '/components',
@@ -4595,8 +4595,8 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
    * Post the live panel into the control chat.
    *
    * A widget is a new message kind: an old client or a server that has not
-   * enabled widgets yet refuses it. The fallback is the text card, so `/panel`
-   * never leaves the chat without an answer.
+   * enabled widgets yet refuses it. The fallback is the text card, so an old
+   * panel opener never leaves the chat without an answer.
    */
   /**
    * Telegram temporarily disabled HTML widgets on 2026-11-13 after security
@@ -5286,6 +5286,44 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
       await postDashboardCard(chatId, 0, 'control', controlCardText())
       return false
     }
+  }
+
+  /**
+   * Post the private-chat Home menu, preferring the HTML widget.
+   *
+   * Telegram currently refuses `sendWidget` globally (not just outside private
+   * chats), so a refusal is cached for ten minutes and the rich card is posted
+   * instead. Only Home tries the widget: detail screens keep using rich cards,
+   * where every action and inline keyboard already works.
+   */
+  const postHomeMenu = async (chatId: number): Promise<void> => {
+    if (!widgetsBlocked()) {
+      const view = await cardView('home')
+      if (view !== undefined) {
+        try {
+          await botPool.takeMain(chatId)
+          const sent = await client.sendWidget(chatId, renderCard(view), {
+            caption: view.caption,
+            allowQueries: true,
+          })
+          const previous = bindings.panelMessage
+          if (previous !== undefined && previous.chatId === chatId) {
+            await deleteMessage(previous.chatId, previous.messageId).catch(() => undefined)
+          }
+          bindings.panelMessage = { chatId, messageId: sent.message_id, screen: 'home', kind: 'card' }
+          await persist()
+          return
+        } catch (error) {
+          if (isWidgetUnavailable(error)) {
+            widgetsBlockedUntil = Date.now() + 10 * 60_000
+            logger.warn('dsh-telegram-connector: widgets are disabled by Telegram; posting the rich Home card')
+          } else {
+            logger.warn(`dsh-telegram-connector: cannot post the widget Home: ${String(error)}`)
+          }
+        }
+      }
+    }
+    await postRichCard(chatId, 'home')
   }
 
   /** Replace a rich card's content without changing the screen context. */
@@ -6583,9 +6621,11 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
     const [command, ...rest] = text.trim().split(/\s+/)
     const argument = rest.join(' ').trim()
 
-    if (command === '/start' || command === '/menu') {
-      void postCard(message.chat.id, 'home')
-      return
+    if (command === '/start') return postHomeMenu(message.chat.id)
+    // Retired aliases stay as silent redirects so an old keyboard or muscle
+    // memory still reaches the one menu; /start is the only advertised entry.
+    if (command === '/menu' || command === '/panel' || command === '/dashboard') {
+      return postHomeMenu(message.chat.id)
     }
     if (command === '/help') {
       return showHelp(message, command, rest, 'control')
@@ -6595,12 +6635,6 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
     }
 
     if (command === '/web') return showWebLink(message)
-    if (command === '/dashboard') {
-      void postCard(message.chat.id, 'home')
-      return
-    }
-    if (command === '/panel') return postPanel(message.chat.id)
-
     if (command === '/workspaces') {
       await discoverRegistryWorkspaces()
       const entries = Object.entries(bindings.workspaces)
@@ -6739,7 +6773,7 @@ export function apply(ctx: Context, config: ConnectorConfig): void {
     if (command === '/reactions') return handleReactions(message, rest)
 
     if (command === '/status') {
-      return reply(message, '`/status` moved: use `/system status` for the deployment, or `/menu` for the card.')
+      return reply(message, '`/status` moved: use `/system status` for the deployment, or `/start` for the card.')
     }
 
     return reply(message, `unknown command \`${command ?? ''}\` — /help`)

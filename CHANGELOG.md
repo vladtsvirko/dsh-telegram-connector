@@ -1,3 +1,21 @@
+## 0.29.0
+
+- **One entry point: `/start`.** The private-chat control center no longer
+  advertises `/menu` or `/panel`. Those old commands, and private
+  `/dashboard`, silently redirect to `/start` so existing keyboards and muscle
+  memory keep working without adding more commands to the help index or the
+  Telegram command menu.
+- **Widget-first Home, rich fallback.** `/start` now tries the HTML widget Home
+  first. On `INPUT_MEDIA_WIDGET_NOT_ALLOWED` it caches the refusal for ten
+  minutes and posts the same menu as a rich card. Detail screens remain rich
+  cards because every action and inline keyboard already works there; the
+  widget Home's tiles navigate into those screens.
+- The test harness now models Telegram's production widget block by default and
+  has an explicit `widgets: true` mode for the allowed path. Tests cover the
+  widget Home, its navigation into a rich screen, and the fallback.
+- Removed the stale legacy-panel command documentation; the card widget
+  renderer and old widget-query handlers remain for compatibility.
+
 ## 0.28.0
 
 - **Private-chat Home, redesigned around status and scanning.** The root card

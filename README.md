@@ -107,21 +107,23 @@ versions are in [`COMPATIBILITY.md`](COMPATIBILITY.md).
   `restart-required` response falls back to the supervisor restart. The updater
   is a separate bundle, so it is never unloaded by the connector update it is
   running.
-- **Control app.** `/start` (and `/menu`) opens a Home card with live counters
+- **Control app.** `/start` opens the one private-chat menu with live counters
   and eight destinations: Workspaces, Plugins, Updates, Components, System,
   Settings, Help and Web UI. The menu is a status-first, one-row list with
   familiar icons and short summaries; oversized headings, emoji blocks and
   dense grid chrome are avoided. Screens are edited in place, destructive actions
   have confirmation cards, and text-entry actions open a one-line chat prompt.
   While Telegram has HTML widgets disabled (since 2026-11-13), the same screens
-  are sent as rich messages with inline buttons and edited in place. The HTML
-  widget document remains for the legacy `/panel` and the card renderer, but
-  the main card app does not depend on widgets returning. Workspaces browses
+  are sent as rich messages with inline buttons and edited in place. `/start`
+  tries the HTML widget Home first and falls back to the rich card when
+  Telegram refuses widgets; detail screens stay on rich cards. The retired
+  `/menu`, `/panel` and private `/dashboard` aliases silently redirect to
+  `/start` but are no longer advertised. Workspaces browses
   workspaces and topics, opens a topic directly, and edits a session's model
   from the runtime's catalog; System shows the probes, restarts behind an
   inline confirmation, and opens Mobile toolchains (iOS/Android state,
-  install/remove, Xcode SDK path, Apple login instructions and logout). `/panel` keeps the previous tabbed panel (update,
-  plugins, components) until those move into cards. Deployment actions are
+  install/remove, Xcode SDK path, Apple login instructions and logout).
+  Deployment actions are
   admin-only, exactly like the typed commands. `/dashboard` in a group still
   claims an empty topic as the dashboard.
 - **Host-free after install.** The runtime runs under a
@@ -194,7 +196,7 @@ install without the setup.
 The connector is published to npm as an exact version:
 
 ```sh
-dsh plugin --profile web add dsh-telegram-connector@0.28.0
+dsh plugin --profile web add dsh-telegram-connector@0.29.0
 ```
 
 The registry tarball already contains the built `lib/`, so there is no
@@ -225,7 +227,7 @@ cat >> "$DSH_HOME/profiles/web/pnpm-workspace.yaml" <<'YAML'
 allowBuilds:
   dsh-telegram-connector@https://github.com/vladtsvirko/dsh-telegram-connector.git: true
 YAML
-dsh plugin --profile web add github:vladtsvirko/dsh-telegram-connector#v0.28.0
+dsh plugin --profile web add github:vladtsvirko/dsh-telegram-connector#v0.29.0
 ```
 
 That path runs the package's `prepare` build; pnpm ≥ 10 refuses it until the
@@ -339,11 +341,10 @@ session id, an id prefix, or the topic title.
 | `/system takechat` | make this chat the control chat (notices and update reports follow it) |
 | `/firewall` | native only: whether ufw lets the web UI through, and the `/firewall allow <port>` fix |
 | `/web` | a signed link into the web UI for the same sessions |
-| `/panel` | the control center widget: live status, workspace links, components and system actions (private chat only; `/start` and `/menu` post it too) |
 | `/timezone [zone]` | IANA zone used to read times you type (default `$DSH_TIMEZONE` or UTC) |
 | `/reactions …` | read/streaming/staged reactions: show, set, `on`/`off`, `reset`, `allowed` |
 | `/system status` | connector, runtime and updater state |
-| `/start` · `/menu` | the card app: Home with Sessions, System, Web UI and the legacy panel |
+| `/start` | the control center: widget Home when Telegram allows it, otherwise the rich card |
 | `/help [command]` | the command index, or one command |
 
 Plugin commands run in the private chat because they change the whole profile,

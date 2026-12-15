@@ -1,5 +1,5 @@
 /**
- * `/panel` and the widget round trip.
+ * The widget round trip and its rich-card fallback.
  *
  * A widget is a message whose only way back is a `widget_query` update: the
  * bot answers within 15 seconds, and the answer must fit 1024 bytes. These
@@ -7,7 +7,7 @@
  * recording the calls.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { boot, callText, USER_ID, WORKSPACE_ID, type Harness } from './harness.js'
+import { boot, USER_ID, type Harness } from './harness.js'
 
 const active: Harness[] = []
 
@@ -27,10 +27,13 @@ const privateUpdate = (harness: Harness, text: string) => harness.makeUpdate({
 })
 
 describe('the live panel', () => {
-  it('posts an interactive widget into the control chat', async () => {
-    const harness = await boot({ adminUserId: USER_ID, allowedUserIds: [USER_ID] })
+  it('posts the Home widget into the control chat', async () => {
+    const harness = await boot(
+      { adminUserId: USER_ID, allowedUserIds: [USER_ID] },
+      { widgets: true },
+    )
     active.push(harness)
-    harness.pushUpdate(privateUpdate(harness, '/panel'))
+    harness.pushUpdate(privateUpdate(harness, '/start'))
     const call = await harness.waitFor(
       () => harness.calls.find((entry) => entry.method === 'sendWidget'),
       'the widget',
@@ -38,8 +41,8 @@ describe('the live panel', () => {
     )
     expect(call.params.chat_id).toBe(USER_ID)
     const html = String(call.params.html)
-    expect(html).toContain('data-tab="spaces"')
-    expect(html).toContain('data-tab="system"')
+    expect(html).toContain('Control center')
+    expect(html).toContain('go("sessions")')
     expect(String(call.params.caption)).toContain('workspace')
     expect(call.params.allow_queries).toBe(true)
   }, 20_000)
@@ -148,18 +151,16 @@ describe('the live panel', () => {
   }, 20_000)
 
   it('falls back to the text menu when the client cannot show widgets', async () => {
-    const harness = await boot(
-      { adminUserId: USER_ID, allowedUserIds: [USER_ID] },
-      { failSend: (call) => (call.method === 'sendWidget' ? 'Bad Request: widgets are not supported here' : undefined) },
-    )
+    const harness = await boot({ adminUserId: USER_ID, allowedUserIds: [USER_ID] })
     active.push(harness)
-    harness.pushUpdate(privateUpdate(harness, '/panel'))
+    harness.pushUpdate(privateUpdate(harness, '/start'))
     const menu = await harness.waitFor(
-      () => harness.sent.find((call) => callText(call).includes('/system status')),
+      () => harness.calls.find((call) => call.method === 'sendRichMessage'
+        && String((call.params.rich_message as { html?: string } | undefined)?.html ?? '').includes('Control center')),
       'the text card',
       6000,
     )
-    expect(callText(menu)).toContain('<b>menu</b>')
+    expect(String(menu.params.chat_id)).toBe(String(USER_ID))
     expect(harness.calls.some((call) => call.method === 'sendWidget')).toBe(true)
   }, 20_000)
 })

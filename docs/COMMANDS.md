@@ -20,7 +20,7 @@ Conventions:
 - Every command accepts `--help`; `/help <command>` shows the same text. The one
   exception is `/commands`, which lists the live host catalog instead of its own
   help.
-- `/start` and `/menu` open the card app in the bot chat. In a group,
+- `/start` opens the control center in the bot chat. In a group,
   `/start` is the `startgroup` deep link that binds the workspace.
 - Admin-only (the `adminUserId` account, or the control-chat owner when unset):
   `/workspace new|link|remove`, every `/system` subcommand except `status`,
@@ -81,9 +81,8 @@ connector refuses to disable or remove itself.
 
 | Command | What it does |
 |---|---|
-| `/start` · `/menu` | open the card app: Home → Sessions, System, Web UI, More |
+| `/start` | open the one control center: Home → Workspaces, Updates, System, Plugins, Components, Settings, Web UI, Help |
 | `/start` (group) | the `startgroup` deep link that binds the workspace |
-| `/panel` | the legacy tabbed panel: plugin and component switches, restart, update, help |
 
 ### System
 
@@ -177,7 +176,7 @@ button runs the same command you could type, so permissions are identical:
 | Card | Buttons |
 |---|---|
 | group dashboard (`/dashboard`) | New session · Sync · Status · Sessions |
-| bot chat (`/start`) | Home · Sessions · System · Web UI · More (the legacy `/panel` keeps Update, Plugins, Components) |
+| bot chat (`/start`) | Home · Workspaces · Updates · System · Plugins · Components · Settings · Web UI · Help |
 
 The **flow cards** are confirmation prompts: trial Commit/Roll back, the update
 card's **Cancel** (while draining), component Enable/Disable/Port, and Take over (confirmed; restarts dsh) for a
@@ -192,12 +191,13 @@ fallback remains: `/workspace remove <name> confirm`, `/unbind confirm`,
 
 ## Icons and marks
 
-Controls are words. No emoji appears on a button, menu entry, status line or
-process row: Telegram renders emoji differently per client, screen readers
-announce their names, and a label that needs an icon next to it is not yet a
-label.
+Controls are words first. A top-level menu row may use one familiar leading
+glyph beside its text label; the label must make sense without it, and there
+are no glyph-only controls. Telegram renders emoji differently per client and
+screen readers announce their names, so an icon never carries meaning alone.
 
-- Buttons: verb-first text only (`Update now`, `Commit`, `Delete 3 topics`).
+- Buttons: verb-first or clear noun text (`Update now`, `Commit`,
+  `Delete 3 topics`, `Workspaces`). Icons are optional leading signposts.
 - Status: the first word carries it (`committed`, `failed`, `queued`,
   `waiting`); a bare exception is prefixed `error:`.
 - Structure: `·` for list items and `→` for transitions; both are typographic.

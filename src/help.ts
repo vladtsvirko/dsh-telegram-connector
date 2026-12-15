@@ -44,36 +44,17 @@ export const COMMANDS: CommandDoc[] = [
     usage: '/help [command]',
     summary: 'list the commands available in this chat',
     details:
-      'With a command name it shows that command. `<command> --help` does the same. `/start` and `/menu` post the control center widget.',
+      'With a command name it shows that command. `<command> --help` does the same. `/start` opens the private-chat control center.',
     examples: ['/help', '/help plugins add', '/system restart --help'],
     surfaces: ['control', 'dashboard', 'session'],
     group: 'start',
   },
   {
-    path: 'panel',
-    usage: '/panel',
-    summary: 'the legacy menu card (update, plugins, components)',
-    details:
-      'The previous control center, kept while Update, Plugins and Components move into the new cards. `/start` opens the card app: Home → Sessions/System, one screen at a time; `/panel` still has the tabbed panel with plugin and component switches, restart, update and help.',
-    examples: ['/panel', '/start'],
-    surfaces: ['control'],
-    group: 'start',
-  },
-  {
-    path: 'menu',
-    usage: '/menu',
-    summary: 'the card app home screen',
-    details:
-      'Status, workspaces, components, plugins, the web link, help, update and restart — the same actions as the typed commands, as one card. `/start` posts it too.',
-    surfaces: ['control'],
-    group: 'start',
-  },
-  {
     path: 'start',
     usage: '/start',
-    summary: 'open the card app home screen',
+    summary: 'open the control center',
     details:
-      'In the bot chat it posts the control center widget, replacing the previous one. In a group it is the `startgroup` deep link that binds the workspace.',
+      'In the bot chat it opens the one control-center menu, replacing the previous one. It tries the HTML widget first and falls back to the rich card when Telegram refuses widgets. In a group it is the `startgroup` deep link that binds the workspace.',
     surfaces: ['control', 'dashboard', 'session'],
     group: 'start',
   },

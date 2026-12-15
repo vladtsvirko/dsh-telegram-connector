@@ -72,7 +72,7 @@ const PACKAGED_SKILLS: readonly PackagedSkill[] = [
   {
     name: 'telegram-widgets',
     description: 'Build Telegram HTML widgets within the client sandbox — size, theme, supported HTML/CSS/JS, state, storage and lifecycle limits.',
-    whenToUse: 'Use when writing, reviewing or debugging a Telegram HTML widget (Bot API 10.4+), including custom in-chat widgets and the connector\'s legacy /panel.',
+    whenToUse: 'Use when writing, reviewing or debugging a Telegram HTML widget (Bot API 10.4+), including custom in-chat widgets and the connector\'s widget Home when Telegram allows it.',
   },
 ]
 

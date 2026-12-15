@@ -1,6 +1,7 @@
 /**
- * The rich control app: /start posts one card; every navigation edits that same
- * message. The legacy /panel remains a widget for the transition.
+ * The private-chat control app: /start posts one menu; every navigation edits
+ * that same message. Widgets are preferred for Home and fall back to a rich
+ * message when Telegram refuses them.
  */
 import { readFile } from 'node:fs/promises'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -82,6 +83,41 @@ describe('the rich card app', () => {
     expect(buttons.every((row) => row.length === 1)).toBe(true)
     expect(buttons[0]?.[0]?.text).toContain('🗂 Workspaces · 1 workspace · 1 session')
     expect(html).not.toContain('More')
+  }, 20_000)
+
+  it('opens the Home widget when Telegram allows widgets, then navigates to a rich screen', async () => {
+    const harness = await boot(
+      { adminUserId: USER_ID, allowedUserIds: [USER_ID] },
+      { widgets: true },
+    )
+    active.push(harness)
+    harness.pushUpdate(privateUpdate(harness, '/start'))
+    const widget = await harness.waitFor(
+      () => harness.calls.find((call) => call.method === 'sendWidget'),
+      'the Home widget',
+      6000,
+    )
+    expect(String(widget.params.html)).toContain('Control center')
+    expect(String(widget.params.html)).toContain('go("sessions")')
+    expect(widget.params.allow_queries).toBe(true)
+
+    harness.pushUpdate({
+      update_id: 9500,
+      widget_query: {
+        id: 'wq-home',
+        from: { id: USER_ID, is_bot: false, first_name: 'Admin' },
+        chat: { id: USER_ID, type: 'private', first_name: 'Admin' },
+        message_id: widget.messageId,
+        data: 'n:sessions',
+      },
+    })
+    const rich = await harness.waitFor(
+      () => harness.calls.find((call) => call.method === 'sendRichMessage' && htmlOf(call).includes('Workspaces')),
+      'the rich Workspaces screen',
+      6000,
+    )
+    expect(htmlOf(rich)).toContain('Workspaces')
+    await harness.waitFor(() => harness.widgetAnswered[0], 'the widget answer', 6000)
   }, 20_000)
 
   it('opens Mobile toolchains from System', async () => {
@@ -183,18 +219,6 @@ describe('the rich card app', () => {
       6000,
     )
     expect(harness.calls.some((call) => call.method === 'sendRichMessage')).toBe(true)
-  }, 20_000)
-
-  it('keeps the legacy panel reachable through /panel', async () => {
-    const harness = await boot({ adminUserId: USER_ID, allowedUserIds: [USER_ID] })
-    active.push(harness)
-    harness.pushUpdate(privateUpdate(harness, '/panel'))
-    const legacy = await harness.waitFor(
-      () => harness.calls.find((call) => call.method === 'sendWidget'),
-      'the legacy panel',
-      6000,
-    )
-    expect(String(legacy.params.html)).toContain('data-tab="system"')
   }, 20_000)
 
   it('applies a model from the session card', async () => {

@@ -123,6 +123,7 @@ function json(result: unknown): Response {
 function installFakeTelegram(
   initialUpdates: TgUpdate[] = [],
   failSend?: (call: TgCall) => string | undefined,
+  widgets = false,
 ): FakeTelegram {
   const originalFetch = globalThis.fetch
   const calls: TgCall[] = []
@@ -196,6 +197,7 @@ function installFakeTelegram(
         answered.push(call)
         return json(true)
       case 'sendWidget': {
+        if (!widgets) return jsonError('Bad Request: INPUT_MEDIA_WIDGET_NOT_ALLOWED')
         call.messageId = nextMessageId++
         return json({
           message_id: call.messageId,
@@ -590,6 +592,8 @@ export interface BootOptions {
   updates?: TgUpdate[]
   /** Fail a Bot API call: return Telegram's description, or undefined to allow it. */
   failSend?: (call: TgCall) => string | undefined
+  /** Let `sendWidget` succeed; production currently refuses widgets. */
+  widgets?: boolean
   /** Fake agent behaviour: refusals, and the optional DSH 0.2.2 model API. */
   agent?: {
     failCreateWith?: Error
@@ -687,7 +691,7 @@ export async function boot(
   process.env.DSH_SUPERVISOR_TOKEN = ''
   for (const [key, value] of Object.entries(options.env ?? {})) process.env[key] = value
 
-  const telegram = installFakeTelegram(options.updates, options.failSend)
+  const telegram = installFakeTelegram(options.updates, options.failSend, options.widgets === true)
   const agents = new FakeAgents(options.agent?.model === true, options.agent?.initialModel)
   agents.failCreateWith = options.agent?.failCreateWith
   agents.failResumeWith = options.agent?.failResumeWith

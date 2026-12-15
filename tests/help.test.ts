@@ -60,7 +60,9 @@ describe('help registry', () => {
     )
     expect(literals.size).toBeGreaterThan(20)
     for (const command of literals) {
-      if (command === 'plugin') continue // moved to /plugins; the reply names it
+      // `/plugin` moved to `/plugins`; `/menu` and `/panel` are retired aliases
+      // that redirect to `/start` and are intentionally not advertised.
+      if (command === 'plugin' || command === 'menu' || command === 'panel') continue
       const found = lookupText(command, 'control')
         ?? lookupText(command, 'dashboard')
         ?? lookupText(command, 'session')
