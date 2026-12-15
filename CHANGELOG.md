@@ -1,3 +1,24 @@
+## 0.30.0
+
+- **DSH 0.3 session features.** Session cards show the owner's read/unread
+  state and toggle it through the `sessionStatus` service; workspace and
+  workspace-list rows show unread counts. Workspaces gain **Archive all**,
+  which archives their sessions and closes their topics. A Session panel card
+  summarises the environment and read state with a Web panel link. A turn
+  resumed by the `session-auto-resume` plugin posts an "auto-resumed" notice in
+  its topic.
+- **Web remote pairing.** `/web` now asks the DSH 0.3 remote-connection service
+  for a short-lived single-use browser login link and falls back to the
+  launch-token link when remote pairing is unavailable. The admin can list and
+  approve/deny browser pairing codes from the bot chat with `/pairing`.
+- **Plugin manager 0.3 alignment.** `/plugins add` accepts Git URLs and the help
+  names the Plugins page's Git-source market. Bundles installed from a pinned
+  Git source no longer offer an npm-release update: their detail card points to
+  the Plugins page or a new `/plugins add` spec instead.
+- **Compatibility.** Tested on DSH `0.3.0-rc.2`; typecheck, tests and build
+  pass, and the candidate was mounted on 0.3.0-rc.2 in a disposable VM and
+  exercised through the owner API for browser pairing.
+
 ## 0.29.0
 
 - **One entry point: `/start`.** The private-chat control center no longer
